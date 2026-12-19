@@ -1349,9 +1349,16 @@ function act(a, d, el, ev){
       }
       break;
     }
-    case 'exportCsv':
-  ui.sheet = {type:'export', msg:'', error:''};
+    case 'exportCsv': {
+  ui.sheet = {
+    type: 'export',
+    text: buildCsv(),
+    name: `poulailler-bilan-${todayStr()}.csv`,
+    msg: '',
+    error: ''
+  };
   break;
+}
 
 case 'exportOne': {
   const files = getAllExports();
@@ -1398,7 +1405,7 @@ case 'exportAll': {
   return;
 }
     case 'shareCsv': {
-      const s = ui.sheet, content = '\ufeff' + s.text;   /* BOM : Excel lit bien les accents */
+      const s = ui.sheet, content = s.text;   
       const done = (msg, isErr) => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = isErr ? '' : msg; ui.sheet.error = isErr ? msg : ''; render(); } };
       const download = () => {
         try {
