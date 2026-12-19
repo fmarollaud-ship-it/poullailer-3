@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Poulailler</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Poulailler">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#EDF0EA; --surface:#FAFBF8; --ink:#1C2622; --muted:#5D6862; --line:#D3D9D0;
+  --yolk:#F4B81D; --on-yolk:#2E2200;
+  --sage:#3F6149; --sage-soft:#DCE6DC;
+  --brick:#A83A29; --brick-soft:#F3DCD6;
+  --amber-soft:#F6E6B8; --grey-soft:#E4E8E1;
+  --c0:#3F6149; --c1:#D98E04; --c2:#2F6F8F; --c3:#8A4F7D; --c4:#A83A29; --c5:#6B7B3A;
+  --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#141A17; --surface:#1E2622; --ink:#EDF1EC; --muted:#9AA69F; --line:#2E3933;
+    --sage:#8DB598; --sage-soft:#26352B;
+    --brick:#E8806D; --brick-soft:#3A2420;
+    --amber-soft:#3B3216; --grey-soft:#2A332E;
+    --c0:#8DB598; --c1:#F4B81D; --c2:#6FB3D2; --c3:#C58BB8; --c4:#E8806D; --c5:#B5C46E;
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,sans-serif;touch-action:manipulation}
+#app{max-width:480px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(96px + env(safe-area-inset-bottom))}
+h1{font:700 30px/1.1 var(--round);margin:0}
+h2{font:700 20px/1.2 var(--round);margin:28px 0 10px}
+h2.grp{font:700 17px/1.2 var(--round);margin:22px 0 8px;display:flex;justify-content:space-between;align-items:baseline}
+p{margin:0}
+.muted{color:var(--muted)}
+.sub{color:var(--muted);font-size:15px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.head .t{text-align:center;flex:1}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:48px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-weight:600;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--yolk);border-color:var(--yolk);color:var(--on-yolk)}
+button.danger{color:var(--brick);border-color:var(--brick)}
+button.link{border:0;background:none;color:var(--muted);min-height:44px;text-decoration:underline}
+button.link.danger{color:var(--brick)}
+button.round{width:48px;padding:0;font:600 26px/1 var(--round);border-radius:50%}
+:focus-visible{outline:3px solid var(--sage);outline-offset:2px}
+.row{display:flex;gap:10px;margin-top:14px}
+.row>button{flex:1}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;display:inline-block}
+
+/* Compteur du jour */
+.egg{width:200px;height:250px;margin:20px auto 8px;background:var(--yolk);color:var(--on-yolk);
+  border-radius:50% 50% 50% 50% / 62% 62% 38% 38%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  user-select:none;-webkit-user-select:none}
+
+.egg .num{font:800 96px/1 var(--round);font-variant-numeric:tabular-nums;display:block}
+.egg .cap{font:600 18px var(--round);margin-top:4px}
+.pop{animation:pop .22s ease-out}
+@keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+.note{text-align:center;min-height:24px;color:var(--muted)}
+.back{display:block;margin:8px auto 0}
+
+/* Pastilles de type d'œuf et filtres */
+.types{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 6px;margin-top:4px;scrollbar-width:none}
+.types::-webkit-scrollbar{display:none}
+.tchip{flex:none;min-height:42px;padding:0 14px;border-radius:99px;display:inline-flex;align-items:center;gap:8px;font-size:15px;border:2px solid var(--line)}
+.tchip.on{border-color:var(--ink)}
+.tchip b{font-family:var(--round)}
+
+/* Listes */
+.list{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.list>li{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.list>li+li{border-top:1px solid var(--line)}
+.list .grow{flex:1;min-width:0}
+.list .grow strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list .grow .sub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list button.rowbtn{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:12px;cursor:pointer}
+.list li.rowli{padding:0}
+.list li.gone{opacity:.6}
+.list>li.subhead{background:var(--grey-soft);font-size:13px;font-weight:700;color:var(--muted);padding:6px 12px;justify-content:space-between}
+.head2{display:flex;justify-content:space-between;align-items:center;margin-top:28px}
+.head2 h2{margin:0}
+.head2 button.link{min-height:40px;padding:0}
+.list li button:not(.plus):not(.rowbtn){min-height:40px;font-size:14px}
+.cnt{font:700 20px var(--round);min-width:24px;text-align:right}
+.plus{width:44px;height:44px;min-height:0;padding:0;border-radius:50%;background:var(--yolk);border-color:var(--yolk);color:var(--on-yolk);font:700 26px/1 var(--round)}
+.chip{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--grey-soft);white-space:nowrap}
+.chip.ponte,.chip.couve{background:var(--sage-soft);color:var(--sage)}
+.chip.mue{background:var(--amber-soft)}
+.chip.surveiller{background:var(--brick-soft);color:var(--brick)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.empty{padding:18px;background:var(--surface);border:1px dashed var(--line);border-radius:16px;color:var(--muted)}
+.empty button{margin-top:12px}
+
+/* Bilan */
+.trio{display:grid;grid-template-columns:repeat(3,1fr);background:var(--surface);border:1px solid var(--line);border-radius:16px;margin-top:12px}
+.trio>div{padding:14px 8px;text-align:center}
+.trio>div+div{border-left:1px solid var(--line)}
+.trio b{display:block;font:800 30px/1.1 var(--round)}
+.trio span{font-size:13px;color:var(--muted)}
+.segctl{display:flex;gap:2px;background:var(--grey-soft);border-radius:12px;padding:3px;margin-bottom:10px}
+.segctl button{flex:1;border:1px solid transparent;background:none;min-height:38px;font-size:14px;padding:0 4px;border-radius:10px}
+.segctl button.on{background:var(--surface);border-color:var(--line)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:172px;padding:8px 8px 0;background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:12px;color:var(--muted)}
+.col .v{font:700 13px var(--round);color:var(--ink);height:16px;white-space:nowrap}
+.stack{width:100%;display:flex;flex-direction:column-reverse;border-radius:6px 6px 2px 2px;overflow:hidden}
+.stack.zero{background:var(--line)}
+.seg+.seg{border-top:1px solid var(--surface)}
+.col .d{height:32px;padding-top:4px;line-height:1.15;text-align:center;white-space:nowrap}
+.col.cur .d{color:var(--ink);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.hb{height:6px;border-radius:3px;margin-top:6px;background:var(--sage)}
+
+/* Fenêtres */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{width:100%;max-width:480px;max-height:90vh;overflow:auto;background:var(--surface);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{margin-top:0}
+label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
+.sheet input,.sheet select,.sheet textarea{display:block;width:100%;margin-top:4px;padding:12px;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.sheet input[type=date]{min-height:48px;text-align:left}
+.sheet textarea.big{font:13px/1.3 ui-monospace,Menlo,monospace}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.err{color:var(--brick);font-weight:600;margin-top:10px}
+.ok{color:var(--sage);font-weight:600;margin-top:10px}
+.banner{background:var(--brick-soft);color:var(--brick);border-radius:12px;padding:10px 12px;margin-bottom:14px;font-weight:600}
+
+/* Barre d'onglets */
+.tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:10}
+.tabbar nav{max-width:480px;margin:0 auto;display:flex;gap:6px;padding:8px 12px}
+.tabbar button{flex:1;min-height:48px;padding:0 2px;border:0;background:none;color:var(--muted);font-size:12.5px}
+.tabbar button[aria-current="true"]{background:var(--yolk);color:var(--on-yolk)}
+
+.chip.vivant{background:var(--sage-soft);color:var(--sage)}
+.chip.mort{background:var(--brick-soft);color:var(--brick)}
+.chip.vendu{background:var(--amber-soft)}
+.trio.sm b{font-size:21px}
+
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* ---------- Stockage (Claude ou navigateur) ---------- */
+const KEY = 'poulailler:data';
+
+const SUPABASE_URL = 'https://yavfhuhfexaokfapdiox.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_uz-Qsz8lzRoM7thbR57Eqw_xZccxfxC';
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const store = {
+  async load(){
+    const {data, error} = await sb
+      .from('poulailler')
+      .select('donnees')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if(error) return {ok:false};
+    if(!data) return {ok:true, value:null};
+
+    return {
+      ok:true,
+      value: JSON.stringify(data.donnees)
+    };
+  },
+
+  async save(v){
+    let donnees;
+    try {
+      donnees = JSON.parse(v);
+    } catch(e) {
+      return false;
+    }
+
+    const {error} = await sb
+      .from('poulailler')
+      .upsert({
+        id:1,
+        donnees:donnees,
+        updated_at:new Date().toISOString()
+      });
+
+    return !error;
+  }
+};
+/* ---------- Constantes et état ---------- */
+const DEFAULT_TYPES = ['Poule','Canard de Barbarie','Tadorne casarca','Canard mandarin'];
+const STATUS = {ponte:'En ponte', mue:'En mue', couve:'Couveuse', surveiller:'À surveiller', vivant:'Vivant', mort:'Mort', vendu:'Vendu', partie:'Retirée'};
+const ROLES = {f:'Femelle', m:'Mâle', j:'Poussin'};
+const OPTS = {f:['ponte','mue','couve','surveiller','mort'], m:['vivant','mort'], j:['vivant','mort']};
+const isGone = h => h.status === 'mort' || h.status === 'vendu' || h.status === 'partie';
+const stLabelOf = (role, k) => k === 'mort' && role === 'f' ? 'Morte' : STATUS[k];
+const stLabel = h => stLabelOf(h.role, h.status);
+const stList = (role, cur) => (OPTS[role] || OPTS.f).concat(['vendu','partie'].includes(cur) ? [cur] : []).map(k => [k, stLabelOf(role, k)]);
+const INCUB_DAYS = {'Poule':21, 'Canard de Barbarie':35, 'Tadorne casarca':30, 'Canard mandarin':28};
+const daysFor = tp => INCUB_DAYS[tp] || 28;
+const fmtEur = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR', {maximumFractionDigits:2}) + ' €';
+const brOpts = (sp, sel) => breedOptions(sp, sel, false).replace(/<option value="__new".*$/, '');
+const LC = '--brick:#A83A29;--brick-soft:#F3DCD6;--amber-soft:#F6E6B8;--c0:#3F6149;--c1:#D98E04;--c2:#2F6F8F;--c3:#8A4F7D;--c4:#A83A29;--c5:#6B7B3A;color-scheme:light;';
+const DC = '--brick:#E8806D;--brick-soft:#3A2420;--amber-soft:#3B3216;--c0:#8DB598;--c1:#F4B81D;--c2:#6FB3D2;--c3:#C58BB8;--c4:#E8806D;--c5:#B5C46E;color-scheme:dark;';
+const THEMES = {
+  auto:{n:'Automatique (selon l’appareil)', sw:'linear-gradient(90deg,#EDF0EA 50%,#141A17 50%)', css:''},
+  clair:{n:'Clair', sw:'#F4B81D', css: LC + '--bg:#EDF0EA;--surface:#FAFBF8;--ink:#1C2622;--muted:#5D6862;--line:#D3D9D0;--yolk:#F4B81D;--on-yolk:#2E2200;--sage:#3F6149;--sage-soft:#DCE6DC;--grey-soft:#E4E8E1'},
+  sombre:{n:'Sombre', sw:'#141A17', css: DC + '--bg:#141A17;--surface:#1E2622;--ink:#EDF1EC;--muted:#9AA69F;--line:#2E3933;--yolk:#F4B81D;--on-yolk:#2E2200;--sage:#8DB598;--sage-soft:#26352B;--grey-soft:#2A332E'},
+  ocean:{n:'Océan', sw:'#237FAE', css: LC + '--bg:#E8F0F5;--surface:#F8FBFD;--ink:#12232E;--muted:#51667A;--line:#CBD9E3;--yolk:#237FAE;--on-yolk:#FFFFFF;--sage:#1F5F85;--sage-soft:#D6E8F2;--grey-soft:#DDE8EF'},
+  rose:{n:'Rose', sw:'#D9607A', css: LC + '--bg:#F7EDEE;--surface:#FFFAFA;--ink:#2B1C20;--muted:#7A5F66;--line:#E6D2D6;--yolk:#D9607A;--on-yolk:#FFFFFF;--sage:#A6384F;--sage-soft:#F5DDE2;--grey-soft:#F0E2E5'},
+  foret:{n:'Forêt', sw:'#2F5D3A', css: DC + '--bg:#0F1F16;--surface:#193024;--ink:#E6F0E4;--muted:#9DB5A2;--line:#27432F;--yolk:#E3C65A;--on-yolk:#241C00;--sage:#9BD0A3;--sage-soft:#223D2C;--grey-soft:#21392A'},
+  minuit:{n:'Minuit', sw:'#1A2133', css: DC + '--bg:#0F1420;--surface:#1A2133;--ink:#E8ECF6;--muted:#98A3BC;--line:#2B3550;--yolk:#7FA7FF;--on-yolk:#0B1330;--sage:#8FB4FF;--sage-soft:#22304D;--grey-soft:#252F47'}
+};
+function applyTheme(k){
+  if (!THEMES[k]) k = 'auto';
+  ui.theme = k; document.documentElement.style.cssText = THEMES[k].css;
+  try { localStorage.setItem('poulailler:theme', k); } catch(e){}
+}
+
+const RANGES = {d14:'14 j', d30:'30 j', w12:'12 sem.', m12:'12 mois'};
+let state = {types: DEFAULT_TYPES.slice(), lastType:'Poule', breeds:[], hens:[], eggs:[], incub:{start:'', eggs:[]}, invest:[]};
+let ui = {tab:'today', day:null, follow:true, sheet:null, ready:false, canSave:true, loadFailed:false, saveOk:true,
+          pop:false, top:false, filter:'all', range:'d14', theme:'auto'};
+
+/* Remet en forme des données enregistrées (y compris celles des versions précédentes) */
+function normalize(o){
+  o = o || {};
+  const roleMap = {poule:'f', coq:'m', poussin:'j', f:'f', m:'m', j:'j'};
+  const types = (Array.isArray(o.types) ? o.types : []).filter(t => typeof t === 'string' && t.trim());
+  if (!types.length) DEFAULT_TYPES.forEach(t => types.push(t));
+  const breeds = (Array.isArray(o.breeds) ? o.breeds : []).filter(b => b && b.id && b.name && b.species)
+    .map(b => ({id:b.id, name:String(b.name), species:b.species}));
+  const hens = (Array.isArray(o.hens) ? o.hens : []).filter(h => h && h.id && h.name).map(h => {
+    const species = h.species || 'Poule';
+    let breedId = h.breedId || null;
+    if (!breedId && h.breed && String(h.breed).trim()){
+      const nm = String(h.breed).trim();
+      let b = breeds.find(x => x.species === species && x.name.toLowerCase() === nm.toLowerCase());
+      if (!b){ b = {id:uid(), name:nm, species}; breeds.push(b); }
+      breedId = b.id;
+    }
+    if (breedId && !breeds.some(b => b.id === breedId && b.species === species)) breedId = null;
+    const role = roleMap[h.role] || 'f'; let st = STATUS[h.status] ? h.status : 'ponte';
+    if (!OPTS[role].includes(st) && st !== 'vendu' && st !== 'partie') st = role === 'f' ? 'ponte' : 'vivant';
+    return {id:h.id, name:String(h.name), species, role, status:st,
+            breedId, birth:h.birth || '', ring:h.ring || '', note:h.note || '',
+            sale: h.sale && typeof h.sale === 'object' ? {date:h.sale.date || '', price:Number(h.sale.price) || 0} : null,
+            purpose: h.purpose === 'ornement' ? 'ornement' : 'elevage'};
+  });
+  const eggs = (Array.isArray(o.eggs) ? o.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date)).map(e => {
+    let breed = e.breed || null;
+    if (!breed && e.hen){ const h = hens.find(x => x.id === e.hen); breed = h ? h.breedId : null; }
+    if (breed && !breeds.some(b => b.id === breed)) breed = null;
+    return {id:e.id, date:e.date, type:e.type || 'Poule', breed};
+  });
+  hens.forEach(h => { if (!types.includes(h.species)) types.push(h.species); });
+  breeds.forEach(b => { if (!types.includes(b.species)) types.push(b.species); });
+  eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
+  const ic = o.incub || {};
+  const incub = {start: /^\d{4}-\d{2}-\d{2}$/.test(ic.start || '') ? ic.start : '',
+    eggs: (Array.isArray(ic.eggs) ? ic.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.added))
+      .map(e => ({id:e.id, type:e.type || 'Poule', breed: breeds.some(b => b.id === e.breed) ? e.breed : null, added:e.added,
+        fate: ['cours','clair','mort'].includes(e.fate) ? e.fate : 'cours', note:e.note || ''}))};
+  const invest = (Array.isArray(o.invest) ? o.invest : []).filter(i => i && i.id)
+    .map(i => ({id:i.id, date:i.date || '', label:String(i.label || ''), amount:Number(i.amount) || 0}));
+  incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
+  return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
+}
+/* ---------- Utilitaires ---------- */
+const $app = document.getElementById('app');
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); };
+const addDays = (s,n) => { const d = parse(s); d.setDate(d.getDate()+n); return ymd(d); };
+const mondayOf = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return ymd(d); };
+const todayStr = () => ymd(new Date());
+const fmtLong = s => parse(s).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+const fmtShort = s => parse(s).toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const lc = s => s.charAt(0).toLowerCase() + s.slice(1);
+const pl = (n,w) => `${n} ${w}${n>1?'s':''}`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2,9) + Date.now().toString(36);
+const byName = (a,b) => a.name.localeCompare(b.name,'fr',{numeric:true});
+const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+const colorOf = tp => `var(--c${Math.max(0, state.types.indexOf(tp)) % 6})`;
+const breedName = id => { const b = state.breeds.find(x => x.id === id); return b ? b.name : ''; };
+const layersOf = f => state.hens.filter(h => h.role === 'f' && !isGone(h) && (f === 'all' || h.species === f));
+const tally = () => { const m = {}; for (const e of state.eggs) m[e.date] = (m[e.date]||0) + 1; return m; };
+
+function breedOptions(sp, sel, isNew){
+  const bs = state.breeds.filter(b => b.species === sp).sort(byName);
+  return `<option value="">Aucune</option>` +
+    bs.map(b => `<option value="${esc(b.id)}" ${b.id===sel?'selected':''}>${esc(b.name)}</option>`).join('') +
+    `<option value="__new" ${isNew?'selected':''}>+ Nouvelle race…</option>`;
+}
+
+function ageOf(birth){
+  if (!birth) return '';
+  const b = parse(birth), n = new Date();
+  if (b > n) return '';
+  let m = (n.getFullYear()-b.getFullYear())*12 + (n.getMonth()-b.getMonth());
+  if (n.getDate() < b.getDate()) m--;
+  if (m < 1){ const d = Math.floor((n-b)/864e5); return d < 14 ? `${d} j` : `${Math.floor(d/7)} sem.`; }
+  const y = Math.floor(m/12), mm = m%12;
+  if (y < 1) return `${mm} mois`;
+  return `${y} an${y>1?'s':''}` + (mm ? ` ${mm} mois` : '');
+}
+
+let chain = Promise.resolve();
+function save(){
+  if (!ui.canSave) return;
+  chain = chain.then(async () => {
+    const ok = await store.save(JSON.stringify(state));
+    if (ok !== ui.saveOk){ ui.saveOk = ok; render(); }
+  });
+}
+
+/* ---------- Vue : Aujourd'hui ---------- */
+function viewToday(){
+  const t = todayStr(), day = ui.day, tl = tally(), n = tl[day] || 0;
+  const isToday = day === t, isYest = day === addDays(t,-1);
+  const title = isToday ? "Aujourd'hui" : isYest ? 'Hier' : cap(fmtLong(day));
+  const sub = (isToday || isYest) ? cap(fmtLong(day)) : String(parse(day).getFullYear());
+  const cur = state.lastType;
+  const own = state.eggs.filter(e => e.date === day);
+  const ownT = own.filter(e => e.type === cur);
+  const bd = {}; own.forEach(e => bd[e.type] = (bd[e.type]||0) + 1);
+  const kinds = Object.keys(bd);
+  const animals = layersOf(cur).sort(byName);
+  const breedRows = state.breeds.filter(b => b.species === cur)
+    .map(b => ({b, n: animals.filter(h => h.breedId === b.id).length})).filter(r => r.n > 0).sort((x,y) => byName(x.b,y.b));
+  const per = {}; ownT.forEach(e => { if (e.breed) per[e.breed] = (per[e.breed]||0) + 1; });
+  const listed = breedRows.reduce((s,r) => s + (per[r.b.id]||0), 0);
+  const free = ownT.length - listed;
+
+  let note = '';
+  if (n === 0){
+    const dates = Object.keys(tl).filter(d => d <= day).sort();
+    const last = dates[dates.length-1];
+    if (!last) note = 'Touche « Œuf inconnu » pour enregistrer le premier.';
+    else if (isToday){
+      const diff = Math.round((parse(t) - parse(last)) / 864e5);
+      note = `Dernier œuf ${diff === 1 ? 'hier' : 'il y a ' + diff + ' jours'}`;
+    } else note = `Dernier œuf le ${fmtShort(last)}`;
+  } else if (kinds.length > 1){
+    note = state.types.filter(tp => bd[tp]).map(tp => `${bd[tp]} ${lc(tp)}`).join(', ');
+  } else if (breedRows.length && free > 0){
+    note = `dont ${free} sans race précisée`;
+  }
+
+  const chips = state.types.map(tp => {
+    const c = bd[tp] || 0;
+    return `<button class="tchip ${tp===cur?'on':''}" data-a="pickType" data-type="${esc(tp)}" aria-pressed="${tp===cur}">
+      <span class="dot" style="background:${colorOf(tp)}"></span>${esc(tp)}${c ? ` <b>${c}</b>` : ''}</button>`;
+  }).join('') + `<button class="tchip" data-a="species" aria-label="Gérer les espèces">+</button>`;
+
+  let who = '';
+  const whoHead = `<div class="head2"><h2>Qui a pondu ?</h2><button class="link" data-a="breeds">Gérer les races</button></div>`;
+  if (!state.hens.length){
+    who = `<h2>Qui a pondu ?</h2><div class="empty">Ajoute tes animaux et rattache-les à une race pour noter d’où viennent les œufs.<br><button data-a="tab" data-tab="hens">Ajouter un animal</button></div>`;
+  } else if (!breedRows.length){
+    who = `${whoHead}<div class="empty">Aucune race rattachée à une femelle « ${esc(cur)} ». Tu peux quand même ajouter des œufs avec le bouton.</div>`;
+  } else {
+    who = `${whoHead}<ul class="list">` + breedRows.map(r => `
+      <li><div class="grow"><strong>${esc(r.b.name)}</strong><span class="sub">${pl(r.n,'femelle')}</span></div>
+      <span class="cnt">${per[r.b.id] || ''}</span>
+      <button class="plus" data-a="eggBreed" data-id="${r.b.id}" aria-label="Œuf de race ${esc(r.b.name)}">+</button></li>`).join('') + `</ul>`;
+  }
+
+  return `
+  <div class="head">
+    <button class="round" data-a="prev" aria-label="Jour précédent">‹</button>
+    <div class="t"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div>
+    <button class="round" data-a="next" aria-label="Jour suivant" ${isToday ? 'disabled' : ''}>›</button>
+  </div>
+  <div class="egg" role="img" aria-label="${n} ${n>1?'œufs':'œuf'}">
+    <span class="num ${ui.pop ? 'pop' : ''}">${n}</span><span class="cap">${n>1?'œufs':'œuf'}</span>
+  </div>
+  <p class="note">${esc(note)}</p>
+  ${isToday ? '' : '<button class="link back" data-a="goToday">Revenir à aujourd’hui</button>'}
+  <div class="sub" style="margin-top:12px">Type d’œuf</div>
+  <div class="types">${chips}</div>
+  <div class="row">
+    <button data-a="undo" ${ownT.length ? '' : 'disabled'}>Retirer un œuf</button>
+    <button class="primary" data-a="add">Œuf inconnu</button>
+  </div>
+  ${who}`;
+}
+
+/* ---------- Vue : Animaux ---------- */
+function viewHens(kind){
+  const J = kind === 'j', O = kind === 'o';
+  const mine = state.hens.filter(h => J ? h.role === 'j' : h.role !== 'j' && ((h.purpose === 'ornement') === O));
+  const active = mine.filter(h => !isGone(h));
+  const dead = mine.filter(h => h.status === 'mort' || h.status === 'partie').sort(byName);
+  const sold = mine.filter(h => h.status === 'vendu').sort(byName);
+  const counts = {}; active.forEach(h => counts[h.status] = (counts[h.status]||0) + 1);
+  const chips = Object.keys(STATUS).filter(k => counts[k]).map(k => `<span class="chip ${k}">${counts[k]} ${STATUS[k].toLowerCase()}</span>`).join('');
+  const item = (h, withSpecies) => {
+    const l1 = [withSpecies && h.species, J ? '' : ROLES[h.role], ageOf(h.birth), breedName(h.breedId)].filter(Boolean).join(', ');
+    const l2 = [h.sale && (fmtEur(h.sale.price) + (h.sale.date ? ' le ' + fmtShort(h.sale.date) : '')), h.ring && ('bague ' + h.ring), h.note].filter(Boolean).join(', ');
+    return `<li class="rowli ${isGone(h) ? 'gone' : ''}"><button class="rowbtn" data-a="editHen" data-id="${h.id}">
+      <div class="grow"><strong>${esc(h.name)}</strong><span class="sub">${esc(l1)}</span>${l2 ? `<span class="sub">${esc(l2)}</span>` : ''}</div>
+      <span class="chip ${h.status}">${esc(stLabel(h))}</span></button></li>`;
+  };
+  const groups = state.types.filter(tp => active.some(h => h.species === tp)).map(tp => {
+    const inSp = active.filter(h => h.species === tp);
+    const bg = state.breeds.filter(b => b.species === tp && inSp.some(h => h.breedId === b.id)).sort(byName)
+      .map(b => ({name:b.name, list:inSp.filter(h => h.breedId === b.id)}));
+    const none = inSp.filter(h => !h.breedId || !state.breeds.some(b => b.id === h.breedId));
+    if (none.length) bg.push({name:'Sans race', list:none});
+    const onlyNone = bg.length === 1 && bg[0].name === 'Sans race';
+    const body = bg.map(g => (onlyNone ? '' : `<li class="subhead"><span>${esc(g.name)}</span><span>${g.list.length}</span></li>`) +
+      g.list.sort(byName).map(h => item(h,false)).join('')).join('');
+    return `<h2 class="grp"><span>${esc(tp)}</span><span class="sub">${inSp.length}</span></h2><ul class="list">${body}</ul>`;
+  }).join('');
+  const more = (t, a, extra) => a.length ? `<h2>${t} <span class="sub">${extra}</span></h2><ul class="list">${a.map(h => item(h, true)).join('')}</ul>` : '';
+  const total = sold.reduce((s,h) => s + (h.sale ? h.sale.price : 0), 0);
+  return `
+  <h1>${J ? 'Mes poussins' : O ? 'Animaux d’ornementation' : 'Mes animaux'}</h1>
+  <div class="sub">${active.length} ${J ? (active.length>1 ? 'poussins' : 'poussin') : (active.length>1 ? 'animaux' : 'animal')}</div>
+  <div class="chips">${chips}</div>
+  ${active.length ? groups : `<div class="empty" style="margin-top:12px">${J ? 'Aucun poussin. Ils arrivent ici quand un œuf éclot en couveuse.' : O ? 'Aucun animal d’ornementation enregistré. Tu peux en ajouter ici.' : 'Aucun animal enregistré. Ajoute chacun avec un nom ou un numéro de bague.'}</div>`}
+  <div class="row"><button class="primary" data-a="newHen" data-role="${J ? 'j' : 'f'}">Ajouter un ${J ? 'poussin' : 'animal'}</button></div>
+  <div class="row"><button data-a="species">Espèces</button><button data-a="breeds">Races</button></div>
+  ${more('Morts', dead, dead.length)}${more('Vendus', sold, sold.length + ' · ' + fmtEur(total))}`;
+}
+/* ---------- Vue : Bilan ---------- */
+function buildBuckets(range, t){
+  const out = [];
+  if (range === 'd14' || range === 'd30'){
+    const n = range === 'd14' ? 14 : 30;
+    for (let i = n-1; i >= 0; i--){
+      const d = addDays(t,-i), pd = parse(d);
+      out.push({key:d, cur:i===0, show: n===14 || i%5===0,
+        label: n===14 ? pd.toLocaleDateString('fr-FR',{weekday:'narrow'}) + '<br>' + pd.getDate() : String(pd.getDate())});
+    }
+  } else if (range === 'w12'){
+    const mon = mondayOf(t);
+    for (let i = 11; i >= 0; i--){
+      const k = addDays(mon,-7*i), pd = parse(k);
+      out.push({key:k, cur:i===0, show:i%2===0, label:`${pd.getDate()}/${pd.getMonth()+1}`});
+    }
+  } else {
+    const [y,m] = t.split('-').map(Number);
+    for (let i = 11; i >= 0; i--){
+      const d = new Date(y, m-1-i, 1);
+      out.push({key:`${d.getFullYear()}-${pad(d.getMonth()+1)}`, cur:i===0, show:true,
+        label:d.toLocaleDateString('fr-FR',{month:'short'})});
+    }
+  }
+  return out;
+}
+
+function viewStats(){
+  if (ui.filter !== 'all' && !state.types.includes(ui.filter)) ui.filter = 'all';
+  const f = ui.filter, t = todayStr();
+  if (!state.eggs.length){
+    return `<h1>Bilan</h1><div class="empty" style="margin-top:16px">Le bilan apparaît dès le premier œuf enregistré.</div>${moneyBlock()}${backupBtn()}`;
+  }
+  const eggs = f === 'all' ? state.eggs : state.eggs.filter(e => e.type === f);
+  const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
+  const days = n => Array.from({length:n}, (_,i) => addDays(t, -(n-1-i)));
+  const sum = a => a.reduce((s,d) => s + (tl[d]||0), 0);
+  const d30 = days(30), s7 = sum(days(7)), s30 = sum(d30);
+  const nh = layersOf(f).length;
+  const rate = nh ? Math.round(100 * s7 / (nh * 7)) + ' %' : '–';
+
+  const filterChips = `<button class="tchip ${f==='all'?'on':''}" data-a="filter" data-type="*" aria-pressed="${f==='all'}">Tous</button>` +
+    state.types.map(tp => `<button class="tchip ${tp===f?'on':''}" data-a="filter" data-type="${esc(tp)}" aria-pressed="${tp===f}">
+      <span class="dot" style="background:${colorOf(tp)}"></span>${esc(tp)}</button>`).join('');
+
+  const rng = Object.entries(RANGES).map(([k,l]) =>
+    `<button class="${ui.range===k?'on':''}" data-a="range" data-range="${k}" aria-pressed="${ui.range===k}">${l}</button>`).join('');
+
+  /* Graphique des pontes */
+  const bs = buildBuckets(ui.range, t);
+  const idx = {}; bs.forEach((b,i) => { idx[b.key] = i; b.c = {}; b.total = 0; });
+  const keyOf = ui.range === 'm12' ? d => d.slice(0,7) : ui.range === 'w12' ? mondayOf : d => d;
+  eggs.forEach(e => {
+    const i = idx[keyOf(e.date)];
+    if (i === undefined) return;
+    bs[i].c[e.type] = (bs[i].c[e.type]||0) + 1; bs[i].total++;
+  });
+  const max = Math.max(1, ...bs.map(b => b.total));
+  const showVal = bs.length <= 14 || ui.range === 'w12' || ui.range === 'm12';
+  const inRange = new Set(); bs.forEach(b => Object.keys(b.c).forEach(k => inRange.add(k)));
+  let chart;
+  if (bs.every(b => !b.total)){
+    chart = `<div class="empty">Aucun œuf${f==='all' ? '' : ' de ce type'} sur cette période.</div>`;
+  } else {
+    chart = `<div class="chart" role="img" aria-label="Graphique des pontes">` + bs.map(b => {
+      const segs = state.types.filter(tp => b.c[tp]).map(tp => `<div class="seg" style="flex:${b.c[tp]} 1 0;background:${colorOf(tp)}"></div>`).join('');
+      const h = b.total ? Math.max(6, Math.round(b.total / max * 100)) : 3;
+      return `<div class="col ${b.cur?'cur':''}"><div class="v">${showVal && b.total ? b.total : ''}</div>
+        <div class="stack ${b.total?'':'zero'}" style="height:${h}px">${segs}</div><div class="d">${b.show ? b.label : ''}</div></div>`;
+    }).join('') + `</div>`;
+    if (f === 'all' && inRange.size > 1){
+      chart += `<div class="legend">` + state.types.filter(tp => inRange.has(tp)).map(tp =>
+        `<span><span class="dot" style="background:${colorOf(tp)}"></span>${esc(tp)}</span>`).join('') + `</div>`;
+    }
+  }
+
+  /* Par race, 30 jours */
+  const set30 = new Set(d30), ph = {};
+  eggs.forEach(e => { if (e.breed && set30.has(e.date)) ph[e.breed] = (ph[e.breed]||0) + 1; });
+  let perBreed = '';
+  if (Object.keys(ph).length){
+    const withFemales = new Set(layersOf(f).map(h => h.breedId).filter(Boolean));
+    const rows = state.breeds.filter(b => (f === 'all' || b.species === f) && (withFemales.has(b.id) || ph[b.id]))
+      .map(b => ({b, c: ph[b.id]||0})).sort((x,y) => y.c - x.c || byName(x.b,y.b));
+    const m = Math.max(1, ...rows.map(r => r.c));
+    perBreed = `<h2>Par race, 30 jours</h2><ul class="list">` + rows.map(r =>
+      `<li><div class="grow"><strong>${esc(r.b.name)}</strong>${f==='all' ? `<span class="sub">${esc(r.b.species)}</span>` : ''}
+        <div class="hb" style="width:${Math.round(r.c/m*100)}%;background:${colorOf(r.b.species)};${r.c?'':'opacity:.2'}"></div></div><span class="cnt">${r.c}</span></li>`).join('') + `</ul>`;
+  }
+
+  /* Jours récents */
+  const dayTypes = {};
+  eggs.forEach(e => { const o = dayTypes[e.date] || (dayTypes[e.date] = {}); o[e.type] = (o[e.type]||0) + 1; });
+  const recent = Object.keys(tl).sort().reverse().slice(0,20);
+  const journal = `<h2>Jours récents</h2><ul class="list">` + recent.map(d => {
+    const o = dayTypes[d], ks = state.types.filter(tp => o[tp]);
+    const detail = ks.length > 1 ? ks.map(tp => `${o[tp]} ${lc(tp)}`).join(', ') : '';
+    return `<li class="rowli"><button class="rowbtn" data-a="goDay" data-day="${d}"><div class="grow"><strong>${esc(cap(fmtLong(d)))}</strong>${detail ? `<span class="sub">${esc(detail)}</span>` : ''}</div><span class="cnt">${tl[d]}</span></button></li>`;
+  }).join('') + `</ul>`;
+
+  return `
+  <h1>Bilan</h1>
+  <div class="types" style="margin-top:10px">${filterChips}</div>
+  <div class="trio">
+    <div><b>${s7}</b><span>7 jours</span></div>
+    <div><b>${s30}</b><span>30 jours</span></div>
+    <div><b>${rate}</b><span>ponte sur 7 jours</span></div>
+  </div>
+  <h2>Pontes</h2>
+  <div class="segctl">${rng}</div>
+  ${chart}
+  ${perBreed}${journal}
+  ${moneyBlock()}<div class="row"><button class="primary" data-a="exportCsv">Exporter le bilan (CSV)</button></div>
+  ${backupBtn()}`;
+}
+
+/* ---------- Export CSV du bilan ---------- */
+function buildCsv(){
+  const f = ui.filter, t = todayStr();
+  const eggs = f === 'all' ? state.eggs : state.eggs.filter(e => e.type === f);
+  const cols = f === 'all' ? state.types : [f];
+  const q = v => { const x = String(v ?? ''); return /[;"\n\r]/.test(x) ? '"' + x.replace(/"/g,'""') + '"' : x; };
+  const line = a => a.map(q).join(';');
+  const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
+  const days = n => Array.from({length:n}, (_,i) => addDays(t, -(n-1-i)));
+  const sum = a => a.reduce((s,d) => s + (tl[d]||0), 0);
+  const d30 = days(30), s7 = sum(days(7)), s30 = sum(d30);
+  const nh = layersOf(f).length;
+  const out = [];
+
+  out.push(line(['Bilan du poulailler']));
+  out.push(line(['Export du', t]));
+  out.push(line(['Filtre', f === 'all' ? 'Tous les types' : f]));
+  out.push('');
+
+  out.push(line(['Résumé']));
+  out.push(line(['Indicateur','Valeur']));
+  out.push(line(['Œufs sur 7 jours', s7]));
+  out.push(line(['Œufs sur 30 jours', s30]));
+  out.push(line(['Femelles actives', nh]));
+  out.push(line(['Taux de ponte sur 7 jours (%)', nh ? Math.round(100 * s7 / (nh * 7)) : '']));
+  out.push('');
+
+  const titles = {d14:'par jour, 14 derniers jours', d30:'par jour, 30 derniers jours', w12:'par semaine, 12 dernières semaines', m12:'par mois, 12 derniers mois'};
+  const bs = buildBuckets(ui.range, t);
+  const idx = {}; bs.forEach((b,i) => { idx[b.key] = i; b.c = {}; b.total = 0; });
+  const keyOf = ui.range === 'm12' ? d => d.slice(0,7) : ui.range === 'w12' ? mondayOf : d => d;
+  eggs.forEach(e => { const i = idx[keyOf(e.date)]; if (i === undefined) return; bs[i].c[e.type] = (bs[i].c[e.type]||0) + 1; bs[i].total++; });
+  out.push(line([`Pontes ${titles[ui.range]}`]));
+  out.push(line([ui.range === 'w12' ? 'Semaine (lundi)' : ui.range === 'm12' ? 'Mois' : 'Date', 'Total', ...cols]));
+  bs.forEach(b => out.push(line([b.key, b.total, ...cols.map(c => b.c[c]||0)])));
+  out.push('');
+
+  const set30 = new Set(d30), ph = {};
+  eggs.forEach(e => { if (set30.has(e.date)) { const k = e.breed || ''; ph[k] = (ph[k]||0) + 1; } });
+  const females = layersOf(f);
+  const rows = state.breeds.filter(b => f === 'all' || b.species === f)
+    .map(b => ({name:b.name, sp:b.species, c:ph[b.id]||0, fem:females.filter(h => h.breedId === b.id).length}))
+    .filter(r => r.c || r.fem).sort((x,y) => y.c - x.c || x.name.localeCompare(y.name,'fr'));
+  const noBreedFem = females.filter(h => !h.breedId || !state.breeds.some(b => b.id === h.breedId)).length;
+  if (ph[''] || noBreedFem) rows.push({name:'Sans race précisée', sp:'', c:ph['']||0, fem:noBreedFem});
+  out.push(line(['Par race, 30 derniers jours']));
+  out.push(line(['Race','Espèce','Œufs','Femelles actives']));
+  rows.forEach(r => out.push(line([r.name, r.sp, r.c, r.fem])));
+  out.push('');
+
+  const byDay = {};
+  eggs.forEach(e => { const o = byDay[e.date] || (byDay[e.date] = {}); o[e.type] = (o[e.type]||0) + 1; });
+  out.push(line(['Détail par jour (tous les jours avec des œufs)']));
+  out.push(line(['Date','Total', ...cols]));
+  Object.keys(byDay).sort().forEach(d => out.push(line([d, tl[d], ...cols.map(c => byDay[d][c]||0)])));
+
+  return out.join('\r\n');
+}
+
+const backupBtn = () => `<div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde</button></div>`;
+    <h2>Thème</h2>
+    <ul class="list">${Object.entries(THEMES).map(([k,v]) => `<li class="rowli"><button class="rowbtn" data-a="setTheme" data-theme="${k}"><span class="dot" style="background:${v.sw}"></span><div class="grow"><strong>${esc(v.n)}</strong></div>${k === ui.theme ? '<span class="chip ponte">Actif</span>' : ''}</button></li>`).join('')}</ul>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+}
+
+/* ---------- Rendu ---------- */
+let auth = {session:null, busy:false, error:''};
+
+function loginView(){
+  return `
+    <div style="padding:30px 20px;text-align:center">
+      <h2>🐔 Poulailler familial</h2>
+      <p>Connectez-vous pour accéder aux données partagées.</p>
+      <form id="login-form">
+        <input id="login-email" type="email" placeholder="Adresse e-mail" required
+          style="width:100%;padding:14px;margin:10px 0;box-sizing:border-box">
+        <input id="login-password" type="password" placeholder="Mot de passe" required
+          style="width:100%;padding:14px;margin:10px 0;box-sizing:border-box">
+        <button type="submit" style="padding:14px;width:100%">
+          ${auth.busy ? 'Connexion…' : 'Se connecter'}
+        </button>
+      </form>
+      <p style="color:#b00020">${esc(auth.error)}</p>
+    </div>
+  `;
+}
+  function render(){
+  const y = ui.top ? 0 : window.scrollY; ui.top = false;
+  let body;
+  if (!ui.ready) body = '<p class="muted">Chargement…</p>';
+  else if (!auth.session) body = loginView();
+else body = ui.tab === 'today' ? viewToday() : ui.tab === 'hens' ? viewHens('a') : ui.tab === 'orn' ? viewHens('o') : ui.tab === 'chicks' ? viewHens('j') : ui.tab === 'incub' ? viewIncub() : viewStats();
+  const banners =
+    (ui.loadFailed ? '<div class="banner">Les données enregistrées n’ont pas pu être lues. Rien n’est sauvegardé pour ne pas les écraser : recharge l’appli.</div>' : '') +
+    (!ui.saveOk && !ui.loadFailed ? '<div class="banner">La sauvegarde a échoué. Utilise Sauvegarde et restauration (onglet Bilan) pour copier tes données.</div>' : '');
+  const sheet = !ui.sheet ? '' : ui.sheet.type === 'hen' ? sheetHen() : ui.sheet.type === 'species' ? sheetSpecies() : ui.sheet.type === 'breeds' ? sheetBreeds() : ui.sheet.type === 'export' ? sheetExport() : ui.sheet.type === 'iegg' ? sheetIegg() : ui.sheet.type === 'incub' ? sheetIncub() : ui.sheet.type === 'money' ? sheetMoney() : ui.sheet.type === 'theme' ? sheetTheme() : sheetBackup();
+  const tabs = [['today','Aujourd’hui'],['incub','Couveuse'],['hens','Animaux'],['orn','Ornement'],['chicks','Poussins'],['stats','Bilan']].map(([k,l]) =>
+    `<button data-a="tab" data-tab="${k}" ${ui.tab===k ? 'aria-current="true"' : ''}>${l}</button>`).join('');
+  $app.innerHTML = banners + body + sheet + `<div class="tabbar"><nav>${tabs}</nav></div>`;
+  window.scrollTo(0, y);
+  ui.pop = false;
+}
+document.addEventListener('submit', async function(e){
+  if(e.target.id !== 'login-form') return;
+  e.preventDefault();
+
+  const form = e.target;
+  const email = form.querySelector('#login-email').value.trim();
+  const password = form.querySelector('#login-password').value;
+
+  auth.busy = true;
+  auth.error = '';
+  render();
+
+  try {
+    if (!window.supabase || !sb || !sb.auth) {
+      throw new Error("Le service de connexion n’a pas été chargé. Vérifie ta connexion Internet puis recharge la page.");
+    }
+
+    const {data, error} = await sb.auth.signInWithPassword({
+      email: email,
+      password: password
+    });
+
+    if (error) {
+      const msg = error.message || "Erreur inconnue";
+      auth.error = /invalid login credentials/i.test(msg)
+        ? "Adresse e-mail ou mot de passe incorrect. Vérifie les identifiants de ton compte habituel."
+        : "Connexion impossible : " + msg;
+    } else {
+      auth.session = data.session;
+      await initRemote();
+    }
+  } catch (err) {
+    auth.error = "Le serveur de connexion est injoignable. Vérifie Internet et réessaie. Détail : " + (err && err.message ? err.message : String(err));
+  } finally {
+    auth.busy = false;
+    render();
+  }
+
+});
+/* ---------- Actions ---------- */
+function act(a, d, el, ev){
+  switch (a){
+    case 'tab': ui.tab = d.tab; ui.sheet = null; ui.top = true; break;
+    case 'prev': ui.day = addDays(ui.day,-1); ui.follow = false; break;
+    case 'next': if (ui.day < todayStr()) ui.day = addDays(ui.day,1); ui.follow = ui.day === todayStr(); break;
+    case 'goToday': ui.day = todayStr(); ui.follow = true; break;
+    case 'goDay': ui.day = d.day; ui.follow = ui.day === todayStr(); ui.tab = 'today'; ui.top = true; break;
+    case 'pickType': state.lastType = d.type; save(); break;
+    case 'filter': ui.filter = d.type === '*' ? 'all' : d.type; break;
+    case 'range': ui.range = d.range; break;
+    case 'add': state.eggs.push({id:uid(), date:ui.day, type:state.lastType, breed:null}); ui.pop = true; save(); break;
+    case 'eggBreed': {
+      const b = state.breeds.find(x => x.id === d.id);
+      state.eggs.push({id:uid(), date:ui.day, type: b ? b.species : state.lastType, breed: b ? b.id : null});
+      ui.pop = true; save(); break;
+    }
+    case 'undo': {
+      let i = -1;
+      for (let k = state.eggs.length-1; k >= 0; k--){
+        if (state.eggs[k].date === ui.day && state.eggs[k].type === state.lastType){ i = k; break; }
+      }
+      if (i >= 0){ state.eggs.splice(i,1); save(); }
+      break;
+    }
+    case 'newHen': ui.sheet = {type:'hen', id:null, species:state.lastType, role:d.role || 'f', purpose:ui.tab === 'orn' ? 'ornement' : 'elevage'}; break;
+    case 'editHen': ui.sheet = {type:'hen', id:d.id}; break;
+    case 'close': ui.sheet = null; break;
+    case 'scrim': if (ev.target !== el) return; ui.sheet = null; break;
+    case 'saveHen': {
+      let sp = val('f-species');
+      if (sp === '__new') sp = val('f-species-new').trim();
+      const raw = {id: ui.sheet.id || uid(), name: val('f-name').trim(), species: sp, role: val('f-role'), status: val('f-status'),
+        birth: val('f-birth'), ring: val('f-ring').trim(), note: val('f-note').trim(),
+        breedSel: val('f-breed'), breedNew: val('f-breed-new').trim(), purpose: val('f-purpose') || 'elevage'};
+      const fail = msg => { ui.sheet.draft = raw; ui.sheet.error = msg; };
+      if (!raw.name){ fail('Donne un nom ou un numéro à cette fiche.'); break; }
+      if (!raw.species){ fail('Choisis une espèce ou saisis son nom.'); break; }
+      if (raw.breedSel === '__new' && !raw.breedNew){ fail('Saisis le nom de la race.'); break; }
+      if (raw.birth && raw.birth > todayStr()){ fail('La date de naissance est dans le futur.'); break; }
+      let species = raw.species;
+      const ex = state.types.find(x => x.toLowerCase() === species.toLowerCase());
+      if (ex) species = ex; else state.types.push(species);
+      let breedId = null;
+      if (raw.breedSel === '__new'){
+        let b = state.breeds.find(x => x.species === species && x.name.toLowerCase() === raw.breedNew.toLowerCase());
+        if (!b){ b = {id:uid(), name:raw.breedNew, species}; state.breeds.push(b); }
+        breedId = b.id;
+      } else if (raw.breedSel){
+        const b = state.breeds.find(x => x.id === raw.breedSel);
+        if (b && b.species === species) breedId = b.id;
+      }
+      const old = state.hens.find(x => x.id === raw.id);
+      const h = {id:raw.id, name:raw.name, species, role:raw.role, status:raw.status, breedId, birth:raw.birth, ring:raw.ring, note:raw.note,
+        sale: raw.status === 'vendu' && old ? old.sale : null, purpose:raw.purpose};
+      const i = state.hens.findIndex(x => x.id === h.id);
+      if (i >= 0) state.hens[i] = h; else state.hens.push(h);
+      if (['hens','chicks','orn'].includes(ui.tab)) ui.tab = h.role === 'j' ? 'chicks' : h.purpose === 'ornement' ? 'orn' : 'hens';
+      ui.sheet = null; save(); break;
+    }
+    case 'delHen': ui.sheet.confirmDel = true; break;
+    case 'delHenOk': {
+      const id = ui.sheet.id;
+      state.hens = state.hens.filter(h => h.id !== id);
+      ui.sheet = null; save(); break;
+    }
+    case 'species': ui.sheet = {type:'species'}; break;
+    case 'breeds': ui.sheet = {type:'breeds', sp:state.lastType}; break;
+    case 'addBreed': {
+      const sp = val('f-bsp'), name = val('f-bname').trim();
+      ui.sheet.sp = sp; ui.sheet.msg = ''; ui.sheet.edit = null;
+      if (!name){ ui.sheet.error = 'Saisis le nom de la race.'; break; }
+      if (state.breeds.some(b => b.species === sp && b.name.toLowerCase() === name.toLowerCase())){ ui.sheet.error = 'Cette race existe déjà pour cette espèce.'; break; }
+      state.breeds.push({id:uid(), name, species:sp});
+      ui.sheet.error = ''; ui.sheet.msg = `« ${name} » ajoutée.`; save(); break;
+    }
+    case 'renameBreed': ui.sheet.edit = d.id; ui.sheet.error = ''; ui.sheet.msg = ''; break;
+    case 'renameOk': {
+      const b = state.breeds.find(x => x.id === d.id), name = val('f-rename').trim();
+      if (!b){ ui.sheet.edit = null; break; }
+      if (!name){ ui.sheet.error = 'Le nom ne peut pas être vide.'; break; }
+      if (state.breeds.some(x => x.id !== b.id && x.species === b.species && x.name.toLowerCase() === name.toLowerCase())){ ui.sheet.error = 'Cette race existe déjà pour cette espèce.'; break; }
+      b.name = name; ui.sheet.edit = null; ui.sheet.error = ''; save(); break;
+    }
+    case 'delBreed': {
+      const id = d.id;
+      const used = state.hens.some(h => h.breedId === id) || state.eggs.some(e => e.breed === id);
+      if (!used){ state.breeds = state.breeds.filter(b => b.id !== id); ui.sheet.error = ''; ui.sheet.msg = ''; save(); }
+      break;
+    }
+    case 'addSpecies': {
+      const name = val('f-spec').trim();
+      if (!name){ ui.sheet.error = 'Saisis le nom de l’espèce.'; ui.sheet.msg = ''; break; }
+      if (state.types.some(x => x.toLowerCase() === name.toLowerCase())){ ui.sheet.error = 'Cette espèce existe déjà.'; ui.sheet.msg = ''; break; }
+      state.types.push(name); state.lastType = name;
+      ui.sheet.error = ''; ui.sheet.msg = `« ${name} » ajoutée.`; save(); break;
+    }
+    case 'delSpecies': {
+      const tp = d.type;
+      const used = state.hens.some(h => h.species === tp) || state.eggs.some(e => e.type === tp);
+      if (!used && state.types.length > 1){
+        state.types = state.types.filter(x => x !== tp);
+        if (state.lastType === tp) state.lastType = state.types[0];
+        if (ui.filter === tp) ui.filter = 'all';
+        ui.sheet.msg = ''; ui.sheet.error = ''; save();
+      }
+      break;
+    }
+    case 'exportCsv': ui.sheet = {type:'export', text: buildCsv(), name:`poulailler-bilan-${todayStr()}.csv`}; break;
+    case 'shareCsv': {
+      const s = ui.sheet, content = '\ufeff' + s.text;   /* BOM : Excel lit bien les accents */
+      const done = (msg, isErr) => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = isErr ? '' : msg; ui.sheet.error = isErr ? msg : ''; render(); } };
+      const download = () => {
+        try {
+          const url = URL.createObjectURL(new Blob([content], {type:'text/csv;charset=utf-8'}));
+          const a = document.createElement('a'); a.href = url; a.download = s.name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          done('Téléchargement lancé. S’il n’apparaît pas, utilise Copier.', false);
+        } catch(e){ done('Enregistrement impossible ici : utilise Copier et colle le texte dans Notes ou un tableur.', true); }
+      };
+      let file = null, canShare = false;
+      try { file = new File([content], s.name, {type:'text/csv'}); canShare = !!(navigator.share && navigator.canShare && navigator.canShare({files:[file]})); } catch(e){}
+      if (canShare) navigator.share({files:[file], title:'Bilan du poulailler'}).then(() => done('Partagé.', false)).catch(e => { if (!(e && e.name === 'AbortError')) download(); });
+      else download();
+      return;
+    }
+    case 'copyCsv': {
+      const ta = document.getElementById('f-csv'); ta.select();
+      const done = ok => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = ok ? 'Copié.' : 'Texte sélectionné : copie-le à la main.'; ui.sheet.error = ''; render(); } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ui.sheet.text).then(() => done(true)).catch(() => done(false));
+      else { let ok = false; try { ok = document.execCommand('copy'); } catch(e){} done(ok); }
+      return;
+    }
+    case 'theme': ui.sheet = {type:'theme'}; break;
+    case 'setTheme': applyTheme(d.theme); break;
+    case 'incubSet': ui.sheet = {type:'incub'}; break;
+    case 'saveIncub': state.incub.start = val('c-start'); ui.sheet = null; save(); break;
+    case 'stopIncub': state.incub.start = ''; ui.sheet = null; save(); break;
+    case 'newIegg': ui.sheet = {type:'iegg', id:null}; break;
+    case 'editIegg': ui.sheet = {type:'iegg', id:d.id}; break;
+    case 'saveIegg': {
+      const sp = val('i-sp'), br = val('i-breed') || null, added = val('i-date') || todayStr();
+      if (ui.sheet.id){
+        const e = state.incub.eggs.find(x => x.id === ui.sheet.id);
+        if (e){ e.type = sp; e.breed = br; e.added = added; e.fate = val('i-fate') || e.fate; }
+      } else {
+        const n = Math.max(1, Math.min(99, parseInt(val('i-qty'), 10) || 1));
+        for (let k = 0; k < n; k++) state.incub.eggs.push({id:uid(), type:sp, breed:br, added, fate:'cours', note:''});
+      }
+      ui.sheet = null; save(); break;
+    }
+    case 'delIegg': state.incub.eggs = state.incub.eggs.filter(x => x.id !== ui.sheet.id); ui.sheet = null; save(); break;
+    case 'hatch': {
+      const e = state.incub.eggs.find(x => x.id === ui.sheet.id); if (!e) break;
+      const id = uid();
+      state.hens.push({id, name:'Poussin ' + (state.hens.filter(h => h.role === 'j').length + 1), species:e.type, role:'j', status:'vivant',
+        breedId:e.breed, birth:todayStr(), ring:'', note:'', sale:null});
+      state.incub.eggs = state.incub.eggs.filter(x => x.id !== e.id);
+      ui.tab = 'chicks'; ui.top = true; ui.sheet = {type:'hen', id}; save(); break;
+    }
+    case 'xfer': {
+      const h = state.hens.find(x => x.id === ui.sheet.id);
+      if (h){ h.role = d.role; if (!isGone(h)) h.status = d.role === 'f' ? 'ponte' : 'vivant'; ui.tab = d.role === 'j' ? 'chicks' : 'hens'; }
+      ui.sheet = null; save(); break;
+    }
+    case 'sell': ui.sheet.selling = true; ui.sheet.sellErr = ''; break;
+    case 'sellOk': {
+      const h = state.hens.find(x => x.id === ui.sheet.id), price = parseFloat(val('f-price').replace(',', '.'));
+      if (!h) break;
+      if (!(price >= 0)){ ui.sheet.sellErr = 'Saisis le prix de vente.'; break; }
+      h.status = 'vendu'; h.sale = {date: val('f-sdate') || todayStr(), price};
+      ui.sheet = null; save(); break;
+    }
+    case 'unsell': {
+      const h = state.hens.find(x => x.id === ui.sheet.id);
+      if (h){ h.status = h.role === 'f' ? 'ponte' : 'vivant'; h.sale = null; }
+      ui.sheet = null; save(); break;
+    }
+    case 'newInv': ui.sheet = {type:'money', id:null}; break;
+    case 'editInv': ui.sheet = {type:'money', id:d.id}; break;
+    case 'saveInv': {
+      const amount = parseFloat(val('m-amount').replace(',', '.'));
+      if (!(amount >= 0)){ ui.sheet.error = 'Saisis un montant.'; break; }
+      const o = {id: ui.sheet.id || uid(), date: val('m-date') || todayStr(), label: val('m-label').trim(), amount};
+      const i = state.invest.findIndex(x => x.id === o.id);
+      if (i >= 0) state.invest[i] = o; else state.invest.push(o);
+      ui.sheet = null; save(); break;
+    }
+    case 'delInv': state.invest = state.invest.filter(x => x.id !== ui.sheet.id); ui.sheet = null; save(); break;
+    case 'backup': ui.sheet = {type:'backup'}; break;
+    case 'copy': {
+      const ta = document.getElementById('f-json'); ta.select();
+      const done = ok => { if (ui.sheet){ ui.sheet.text = ta.value; ui.sheet.msg = ok ? 'Copié.' : 'Texte sélectionné : copie-le à la main.'; ui.sheet.error = ''; render(); } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(() => done(true)).catch(() => done(false));
+      else { let ok = false; try { ok = document.execCommand('copy'); } catch(e){} done(ok); }
+      return;
+    }
+    case 'restore': {
+      ui.sheet.text = val('f-json'); ui.sheet.msg = '';
+      if (!ui.sheet.confirmRestore){ ui.sheet.confirmRestore = true; ui.sheet.error = ''; break; }
+      try {
+        const o = JSON.parse(ui.sheet.text);
+        if (!Array.isArray(o.hens) || !Array.isArray(o.eggs)) throw new Error('format');
+        state = normalize(o);
+        ui.canSave = true; ui.loadFailed = false;
+        save(); ui.sheet = null;
+      } catch(e){ ui.sheet.error = 'Ce texte n’est pas une sauvegarde valide.'; ui.sheet.confirmRestore = false; }
+      break;
+    }
+  }
+  render();
+}
+
+document.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-a]');
+  if (el) act(el.dataset.a, el.dataset, el, ev);
+});
+document.addEventListener('change', ev => {
+  const id = ev.target && ev.target.id;
+  if (id === 'f-species'){
+    const isNew = ev.target.value === '__new';
+    const inp = document.getElementById('f-species-new');
+    inp.style.display = isNew ? 'block' : 'none';
+    if (isNew) inp.focus();
+    document.getElementById('f-breed').innerHTML = breedOptions(isNew ? '' : ev.target.value, '', false);
+    document.getElementById('f-breed-new').style.display = 'none';
+  } else if (id === 'f-breed'){
+    const bn = document.getElementById('f-breed-new');
+    const isNew = ev.target.value === '__new';
+    bn.style.display = isNew ? 'block' : 'none';
+    if (isNew) bn.focus();
+  }
+});
+document.addEventListener('change', ev => {
+  const id = ev.target && ev.target.id;
+  if (id === 'f-role'){
+    const st = document.getElementById('f-status'), cur = st.value, l = stList(ev.target.value, cur);
+    const sel = l.some(([k]) => k === cur) ? cur : l[0][0];
+    st.innerHTML = l.map(([k,v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
+  } else if (id === 'i-sp'){
+    document.getElementById('i-breed').innerHTML = brOpts(ev.target.value, '');
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ui.ready && ui.follow && ui.day !== todayStr()){ ui.day = todayStr(); render(); }
+});
+
+/* ---------- Icône d'écran d'accueil (iPhone) ---------- */
+try {
+  const c = document.createElement('canvas'); c.width = c.height = 180;
+  const x = c.getContext('2d');
+  x.fillStyle = '#1C2622'; x.fillRect(0,0,180,180);
+  x.fillStyle = '#F4B81D'; x.beginPath();
+  x.moveTo(90,28);
+  x.bezierCurveTo(122,28,146,84,146,116);
+  x.bezierCurveTo(146,148,122,166,90,166);
+  x.bezierCurveTo(58,166,34,148,34,116);
+  x.bezierCurveTo(34,84,58,28,90,28);
+  x.fill();
+  const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png');
+  document.head.appendChild(l);
+} catch(e){}
+
+/* ---------- Démarrage ---------- */
+async function initRemote(){
+  ui.day = todayStr();
+  ui.canSave = true;
+  ui.loadFailed = false;
+
+  const r = await store.load();
+
+  if (!r.ok){
+    ui.canSave = false;
+    ui.loadFailed = true;
+  } else if (r.value){
+    try {
+      state = normalize(JSON.parse(r.value));
+    } catch(e){
+      ui.canSave = false;
+      ui.loadFailed = true;
+    }
+  }
+
+  ui.ready = true;
+  render();
+}
+
+(async function init(){
+  try { applyTheme(localStorage.getItem('poulailler:theme') || 'auto'); } catch(e){}
+  ui.day = todayStr();
+
+  const {data, error} = await sb.auth.getSession();
+
+  if (error){
+    auth.error = 'Impossible de vérifier la connexion.';
+  } else {
+    auth.session = data.session;
+  }
+
+  if (auth.session){
+    await initRemote();
+  } else {
+    ui.ready = true;
+    render();
+  }
+})();
+</script>
+</body>
+</html>
