@@ -274,7 +274,7 @@ function normalize(o){
   incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
   return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
 }
-/* ---------- Utilitaires ---------- */
+  /* ---------- Utilitaires ---------- */
 const $app = document.getElementById('app');
 const pad = n => String(n).padStart(2,'0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -397,7 +397,7 @@ function viewToday(){
 }
 
 /* ---------- Vue : Animaux ---------- */
-function viewHens(kind){
+  function viewHens(kind){
   const J = kind === 'j', O = kind === 'o';
   const mine = state.hens.filter(h => J ? h.role === 'j' : h.role !== 'j' && ((h.purpose === 'ornement') === O));
   const active = mine.filter(h => !isGone(h));
@@ -434,6 +434,7 @@ function viewHens(kind){
   <div class="row"><button data-a="species">Espèces</button><button data-a="breeds">Races</button></div>
   ${more('Morts', dead, dead.length)}${more('Vendus', sold, sold.length + ' · ' + fmtEur(total))}`;
 }
+
 /* ---------- Vue : Bilan ---------- */
 function buildBuckets(range, t){
   const out = [];
@@ -549,7 +550,6 @@ function viewStats(){
   ${moneyBlock()}<div class="row"><button class="primary" data-a="exportCsv">Exporter le bilan (CSV)</button></div>
   ${backupBtn()}`;
 }
-
 /* ---------- Export CSV du bilan ---------- */
 function buildCsv(){
   const f = ui.filter, t = todayStr();
@@ -557,7 +557,7 @@ function buildCsv(){
   const cols = f === 'all' ? state.types : [f];
   const q = v => { const x = String(v ?? ''); return /[;"\n\r]/.test(x) ? '"' + x.replace(/"/g,'""') + '"' : x; };
   const line = a => a.map(q).join(';');
-  const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
+    const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
   const days = n => Array.from({length:n}, (_,i) => addDays(t, -(n-1-i)));
   const sum = a => a.reduce((s,d) => s + (tl[d]||0), 0);
   const d30 = days(30), s7 = sum(days(7)), s30 = sum(d30);
@@ -610,7 +610,213 @@ function buildCsv(){
 }
 
 const backupBtn = () => `<div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde</button></div>`;
-  function sheetTheme(){ return `
+
+/* ---------- Fenêtres ---------- */
+function sheetHen(){
+  const s = ui.sheet;
+  const blank = {name:'', species:s.species || state.lastType, role:s.role || 'f', status:(s.role || 'f') === 'f' ? 'ponte' : 'vivant', breedId:null, birth:'', ring:'', note:'', purpose:s.purpose || 'elevage'};
+  const h = s.draft || (s.id ? state.hens.find(x => x.id === s.id) : null) || blank;
+  const list = state.types.slice();
+  if (h.species && !list.includes(h.species)) list.push(h.species);
+  const bsel = h.breedSel !== undefined ? h.breedSel : (h.breedId || '');
+  const opts = (arr, sel) => arr.map(([k,v]) => `<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(v)}</option>`).join('');
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Fiche">
+    <h2>${s.id ? 'Modifier la fiche' : 'Nouvelle fiche'}</h2>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}
+    <label>Nom ou numéro<input id="f-name" value="${esc(h.name)}" autocomplete="off" autocapitalize="words"></label>
+    <label>Espèce<select id="f-species">${opts(list.map(x => [x,x]), h.species)}<option value="__new">+ Nouvelle espèce…</option></select></label>
+    <input id="f-species-new" placeholder="Nom de l’espèce" style="display:none" autocomplete="off">
+    <label>Race<select id="f-breed">${breedOptions(h.species, bsel === '__new' ? '' : bsel, bsel === '__new')}</select></label>
+    <input id="f-breed-new" placeholder="Nom de la race, ex. Gournay" value="${esc(h.breedNew || '')}" style="display:${bsel === '__new' ? 'block' : 'none'}" autocomplete="off">
+    <div class="two">
+      <label>Sexe / stade<select id="f-role">${opts(Object.entries(ROLES), h.role)}</select></label>
+      <label>Destination<select id="f-purpose">${opts([['elevage','Élevage / ponte'],['ornement','Ornementation']], h.purpose || 'elevage')}</select></label>
+      <label>État<select id="f-status">${opts(stList(h.role, h.status), h.status)}</select></label>
+    </div>
+    <div class="two">
+      <label>Date de naissance<input id="f-birth" type="date" value="${esc(h.birth)}" max="${todayStr()}"></label>
+      <label>Bague<input id="f-ring" value="${esc(h.ring)}" autocomplete="off"></label>
+    </div>
+    <label>Note<textarea id="f-note" rows="3">${esc(h.note)}</textarea></label>
+    <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveHen">Enregistrer</button></div>
+    ${s.id ? henExtra(state.hens.find(x => x.id === s.id), s) : ''}
+    ${s.id ? (s.confirmDel
+      ? `<p class="sub" style="margin-top:14px">Les œufs déjà notés ne changent pas.</p><div class="row"><button class="danger" data-a="delHenOk">Confirmer la suppression</button></div>`
+      : `<div class="row"><button class="link danger" data-a="delHen">Supprimer cette fiche</button></div>`) : ''}
+  </div></div>`;
+}
+
+function sheetBreeds(){
+  const s = ui.sheet;
+  const sp = s.sp || state.lastType;
+  const used = b => ({na: state.hens.filter(h => h.breedId === b.id).length, ne: state.eggs.filter(e => e.breed === b.id).length});
+  const groups = state.types.map(tp => {
+    const bs = state.breeds.filter(b => b.species === tp).sort(byName);
+    if (!bs.length) return '';
+    return `<h2 class="grp" style="margin:16px 0 6px"><span>${esc(tp)}</span></h2><ul class="list">` + bs.map(b => {
+      if (s.edit === b.id) return `<li><input id="f-rename" value="${esc(b.name)}" autocomplete="off" style="margin:0;flex:1"><button class="primary" data-a="renameOk" data-id="${b.id}">OK</button>`;
+      const {na, ne} = used(b);
+      return `<li><div class="grow"><strong>${esc(b.name)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
+        <button data-a="renameBreed" data-id="${b.id}">Renommer</button>${(!na && !ne) ? `<button data-a="delBreed" data-id="${b.id}">Retirer</button>` : ''}</li>`;
+    }).join('') + `</ul>`;
+  }).join('');
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Races">
+    <h2>Races</h2>
+    <p class="sub">Chaque animal est rattaché à une race. Les œufs se notent par race.</p>
+    ${groups || '<div class="empty" style="margin-top:12px">Aucune race pour l’instant.</div>'}
+    <h2 class="grp" style="margin:22px 0 0"><span>Nouvelle race</span></h2>
+    <label>Espèce<select id="f-bsp">${state.types.map(tp => `<option value="${esc(tp)}" ${tp===sp?'selected':''}>${esc(tp)}</option>`).join('')}</select></label>
+    <label>Nom de la race<input id="f-bname" placeholder="ex. Gournay" autocomplete="off" autocapitalize="words"></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
+    <div class="row"><button class="primary" data-a="addBreed">Ajouter la race</button></div>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+}
+
+function sheetSpecies(){
+  const s = ui.sheet;
+  const rows = state.types.map(tp => {
+    const na = state.hens.filter(h => h.species === tp).length, ne = state.eggs.filter(e => e.type === tp).length;
+    const unused = !na && !ne && state.types.length > 1 && !state.breeds.some(b => b.species === tp);
+    return `<li><span class="dot" style="background:${colorOf(tp)}"></span>
+      <div class="grow"><strong>${esc(tp)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
+      ${unused ? `<button data-a="delSpecies" data-type="${esc(tp)}">Retirer</button>` : ''}</li>`;
+  }).join('');
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Espèces">
+    <h2>Espèces</h2>
+    <p class="sub" style="margin-bottom:12px">Chaque espèce correspond à un type d’œuf.</p>
+    <ul class="list">${rows}</ul>
+    <label>Nouvelle espèce<input id="f-spec" placeholder="ex. Oie, Caille…" autocomplete="off" autocapitalize="sentences"></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
+    <div class="row"><button class="primary" data-a="addSpecies">Ajouter l’espèce</button></div>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+}
+
+function sheetExport(){
+  const s = ui.sheet;
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Export CSV">
+    <h2>Exporter le bilan</h2>
+    <p class="sub">Fichier CSV pour Excel, Numbers ou Google Sheets. Il suit le filtre et la période affichés dans le Bilan.</p>
+    <label style="margin-top:12px">Aperçu<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text)}</textarea></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
+    <div class="row"><button class="primary" data-a="shareCsv">Partager ou enregistrer</button><button data-a="copyCsv">Copier</button></div>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+}
+
+function sheetBackup(){
+  const s = ui.sheet;
+  const text = s.text != null ? s.text : JSON.stringify(state);
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sauvegarde">
+    <h2>Sauvegarde et restauration</h2>
+    <p class="sub">Copie ce texte et garde-le dans Notes. Pour restaurer, colle une sauvegarde à la place du texte, puis touche Restaurer.</p>
+    <label style="margin-top:12px">Données<textarea class="big" id="f-json" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(text)}</textarea></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
+    <div class="row"><button data-a="copy">Copier</button>
+      <button class="${s.confirmRestore ? 'danger' : ''}" data-a="restore">${s.confirmRestore ? 'Confirmer : remplacer mes données' : 'Restaurer'}</button></div>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+  }
+
+/* ---------- Couveuse ---------- */
+function viewIncub(){
+  const t = todayStr(), ic = state.incub;
+  const gap = (a, b) => Math.round((parse(a) - parse(b)) / 864e5);
+  const hatch = e => addDays(e.added, daysFor(e.type));
+  const run = ic.eggs.filter(e => e.fate === 'cours').sort((a,b) => hatch(a).localeCompare(hatch(b)));
+  const out = ic.eggs.filter(e => e.fate !== 'cours');
+  const FATE = {cours:'En cours', clair:'Clair', mort:'Mort'};
+  const row = e => {
+    const tot = daysFor(e.type), n = gap(t, e.added) + 1, left = gap(hatch(e), t);
+    const info = e.fate !== 'cours' ? `mis le ${fmtShort(e.added)}`
+      : left > 0 ? `jour ${n}/${tot}, éclosion le ${fmtShort(hatch(e))} (J-${left})`
+      : left === 0 ? `jour ${n}/${tot}, éclosion prévue aujourd’hui` : `jour ${n}/${tot}, ${pl(-left,'jour')} de retard`;
+    return `<li class="rowli ${e.fate === 'cours' ? '' : 'gone'}"><button class="rowbtn" data-a="editIegg" data-id="${e.id}">
+      <div class="grow"><strong>${esc(e.type + (e.breed ? ', ' + breedName(e.breed) : ''))}</strong><span class="sub">${esc(info)}</span></div>
+      <span class="chip ${e.fate === 'cours' ? 'couve' : e.fate === 'mort' ? 'mort' : ''}">${FATE[e.fate]}</span></button></li>`;
+  };
+  const state0 = !ic.start ? 'Pas de date de mise en marche'
+    : ic.start > t ? `Mise en marche prévue le ${fmtShort(ic.start)}` : `En marche depuis le ${fmtShort(ic.start)} (jour ${gap(t, ic.start) + 1})`;
+  return `
+  <h1>Couveuse</h1>
+  <div class="sub">${esc(state0)}</div>
+  <div class="trio"><div><b>${run.length}</b><span>en cours</span></div>
+    <div><b>${out.filter(e => e.fate === 'clair').length}</b><span>clairs</span></div>
+    <div><b>${out.filter(e => e.fate === 'mort').length}</b><span>morts</span></div></div>
+  <div class="row"><button data-a="incubSet">${ic.start ? 'Modifier la date' : 'Date de mise en marche'}</button><button class="primary" data-a="newIegg">Ajouter des œufs</button></div>
+  ${run.length ? `<h2>En couveuse</h2><ul class="list">${run.map(row).join('')}</ul>` : `<div class="empty" style="margin-top:16px">Aucun œuf en couveuse.</div>`}
+  ${out.length ? `<h2>Terminés</h2><ul class="list">${out.map(row).join('')}</ul>` : ''}`;
+}
+
+function sheetIncub(){
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Couveuse">
+    <h2>Mise en marche</h2>
+    <label>Date de mise en marche<input id="c-start" type="date" value="${esc(state.incub.start)}"></label>
+    <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveIncub">Enregistrer</button></div>
+    ${state.incub.start ? `<div class="row"><button class="link danger" data-a="stopIncub">Arrêter la couveuse</button></div>` : ''}
+  </div></div>`;
+}
+
+function sheetIegg(){
+  const s = ui.sheet, e = s.id ? state.incub.eggs.find(x => x.id === s.id) : null;
+  const sp = e ? e.type : state.lastType;
+  const fates = [['cours','En cours'], ['clair','Clair'], ['mort','Mort en coquille']];
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Œufs en couveuse">
+    <h2>${e ? 'Œuf en couveuse' : 'Ajouter des œufs'}</h2>
+    <label>Espèce<select id="i-sp">${state.types.map(tp => `<option value="${esc(tp)}" ${tp === sp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}</select></label>
+    <label>Race<select id="i-breed">${brOpts(sp, e ? e.breed : '')}</select></label>
+    <div class="two">
+      ${e ? `<label>État<select id="i-fate">${fates.map(([k,v]) => `<option value="${k}" ${k === e.fate ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`
+          : `<label>Nombre<input id="i-qty" type="number" min="1" max="99" value="1" inputmode="numeric"></label>`}
+      <label>Mis en couveuse le<input id="i-date" type="date" value="${esc(e ? e.added : todayStr())}"></label>
+    </div>
+    <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveIegg">Enregistrer</button></div>
+    ${e ? `<div class="row"><button data-a="hatch">Éclos : passer aux poussins</button></div><div class="row"><button class="link danger" data-a="delIegg">Supprimer</button></div>` : ''}
+  </div></div>`;
+}
+
+/* ---------- Fiche animal : transfert et vente ---------- */
+function henExtra(h, s){
+  if (!h) return '';
+  const J = h.role === 'j';
+  let x = `<h2 class="grp" style="margin:22px 0 0"><span>Transférer</span></h2><div class="row" style="margin-top:6px">` +
+    (J ? `<button data-a="xfer" data-role="f">→ Animaux (femelle)</button><button data-a="xfer" data-role="m">→ Animaux (mâle)</button>`
+       : `<button data-a="xfer" data-role="j">→ Poussins</button>`) + `</div>`;
+  if (h.status === 'vendu') x += `<p class="sub" style="margin-top:12px">Vendu ${esc(fmtEur(h.sale ? h.sale.price : 0))}</p><div class="row"><button data-a="unsell">Annuler la vente</button></div>`;
+  else if (s.selling) x += `${s.sellErr ? `<p class="err">${esc(s.sellErr)}</p>` : ''}<div class="two"><label>Prix de vente (€)<input id="f-price" type="number" inputmode="decimal" min="0" step="0.01"></label><label>Date<input id="f-sdate" type="date" value="${todayStr()}"></label></div><div class="row"><button class="primary" data-a="sellOk">Confirmer la vente</button></div>`;
+  else x += `<div class="row"><button data-a="sell">Marquer vendu</button></div>`;
+  return x;
+}
+
+/* ---------- Argent ---------- */
+function moneyBlock(){
+  const inv = state.invest.reduce((s,i) => s + i.amount, 0);
+  const sales = state.hens.filter(h => h.status === 'vendu' && h.sale);
+  const rev = sales.reduce((s,h) => s + h.sale.price, 0);
+  const list = state.invest.slice().sort((a,b) => b.date.localeCompare(a.date));
+  return `<h2>Argent</h2>
+  <div class="trio sm"><div><b>${fmtEur(inv)}</b><span>investi</span></div><div><b>${fmtEur(rev)}</b><span>${pl(sales.length,'vente')}</span></div><div><b>${fmtEur(rev - inv)}</b><span>solde</span></div></div>
+  ${list.length ? `<ul class="list" style="margin-top:12px">${list.map(i => `<li class="rowli"><button class="rowbtn" data-a="editInv" data-id="${i.id}"><div class="grow"><strong>${esc(i.label || 'Sans libellé')}</strong><span class="sub">${i.date ? esc(fmtShort(i.date)) : ''}</span></div><span class="cnt">${fmtEur(i.amount)}</span></button></li>`).join('')}</ul>` : ''}
+  <div class="row"><button data-a="newInv">Ajouter un investissement</button></div>`;
+}
+
+function sheetMoney(){
+  const s = ui.sheet, i = s.id ? state.invest.find(x => x.id === s.id) : null;
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Investissement">
+    <h2>${i ? 'Modifier l’investissement' : 'Nouvel investissement'}</h2>
+    <label>Libellé<input id="m-label" value="${esc(i ? i.label : '')}" placeholder="ex. Couveuse, aliment…" autocomplete="off"></label>
+    <div class="two"><label>Montant (€)<input id="m-amount" type="number" inputmode="decimal" step="0.01" min="0" value="${i ? i.amount : ''}"></label>
+    <label>Date<input id="m-date" type="date" value="${esc(i ? i.date : todayStr())}"></label></div>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}
+    <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveInv">Enregistrer</button></div>
+    ${i ? `<div class="row"><button class="link danger" data-a="delInv">Supprimer</button></div>` : ''}
+  </div></div>`;
+}
+
+/* ---------- Thèmes ---------- */
+function sheetTheme(){
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Thème">
     <h2>Thème</h2>
     <ul class="list">${Object.entries(THEMES).map(([k,v]) => `<li class="rowli"><button class="rowbtn" data-a="setTheme" data-theme="${k}"><span class="dot" style="background:${v.sw}"></span><div class="grow"><strong>${esc(v.n)}</strong></div>${k === ui.theme ? '<span class="chip ponte">Actif</span>' : ''}</button></li>`).join('')}</ul>
     <div class="row"><button class="link" data-a="close">Fermer</button></div>
@@ -670,8 +876,7 @@ document.addEventListener('submit', async function(e){
     if (!window.supabase || !sb || !sb.auth) {
       throw new Error("Le service de connexion n’a pas été chargé. Vérifie ta connexion Internet puis recharge la page.");
     }
-
-    const {data, error} = await sb.auth.signInWithPassword({
+        const {data, error} = await sb.auth.signInWithPassword({
       email: email,
       password: password
     });
@@ -693,6 +898,7 @@ document.addEventListener('submit', async function(e){
   }
 
 });
+
 /* ---------- Actions ---------- */
 function act(a, d, el, ev){
   switch (a){
@@ -830,8 +1036,8 @@ function act(a, d, el, ev){
     case 'setTheme': applyTheme(d.theme); break;
     case 'incubSet': ui.sheet = {type:'incub'}; break;
     case 'saveIncub': state.incub.start = val('c-start'); ui.sheet = null; save(); break;
-    case 'stopIncub': state.incub.start = ''; ui.sheet = null; save(); break;
-    case 'newIegg': ui.sheet = {type:'iegg', id:null}; break;
+    case 'stopIncub': state.incub.start = ''; ui.sheet = null; save(); break; 
+          case 'newIegg': ui.sheet = {type:'iegg', id:null}; break;
     case 'editIegg': ui.sheet = {type:'iegg', id:d.id}; break;
     case 'saveIegg': {
       const sp = val('i-sp'), br = val('i-breed') || null, added = val('i-date') || todayStr();
