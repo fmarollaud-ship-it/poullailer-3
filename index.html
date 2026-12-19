@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -610,6 +611,215 @@ function buildCsv(){
   return out.join('\r\n');
 }
 
+  
+/* ---------- EXPORT COMPLET CSV ---------- */
+
+function csvValue(v){
+  if(v === null || v === undefined) v = '';
+  if(typeof v === 'boolean') v = v ? 'Oui' : 'Non';
+
+  const s = String(v);
+  return /[;"\n\r]/.test(s)
+    ? '"' + s.replace(/"/g,'""') + '"'
+    : s;
+}
+
+function csvFile(headers, rows){
+  const lines = [
+    headers.map(csvValue).join(';'),
+    ...rows.map(row => row.map(csvValue).join(';'))
+  ];
+
+  return '\ufeff' + lines.join('\r\n');
+}
+
+function buildAnimalsCsv(){
+  const rows = state.hens.map(h => [
+    h.id,
+    h.name,
+    h.species,
+    breedName(h.breedId),
+    ROLES[h.role] || h.role,
+    stLabel(h),
+    h.birth,
+    ageOf(h.birth),
+    h.ring,
+    h.purpose === 'ornement' ? 'Ornementation' : 'Élevage',
+    h.sale?.date || '',
+    h.sale?.price ?? '',
+    h.note
+  ]);
+
+  return csvFile([
+    'ID','Nom','Espèce','Race','Sexe',
+    'Statut','Naissance','Âge','Bague',
+    'Destination','Date vente','Prix vente (€)','Notes'
+  ], rows);
+}
+
+function buildEggsCsv(){
+  const rows = state.eggs.map(e => [
+    e.id,
+    e.date,
+    e.type,
+    breedName(e.breed)
+  ]);
+
+  return csvFile([
+    'ID','Date','Espèce','Race'
+  ], rows);
+}
+
+function buildBreedsCsv(){
+  const rows = state.breeds.map(b => [
+    b.id,
+    b.name,
+    b.species,
+    state.hens.filter(h => h.breedId === b.id).length,
+    state.eggs.filter(e => e.breed === b.id).length
+  ]);
+
+  return csvFile([
+    'ID','Race','Espèce','Nombre animaux','Nombre œufs'
+  ], rows);
+}
+
+function buildSpeciesCsv(){
+  const rows = state.types.map(tp => [
+    tp,
+    state.hens.filter(h => h.species === tp).length,
+    state.eggs.filter(e => e.type === tp).length,
+    state.breeds.filter(b => b.species === tp).length
+  ]);
+
+  return csvFile([
+    'Espèce','Nombre animaux','Nombre œufs','Nombre races'
+  ], rows);
+}
+
+function buildIncubCsv(){
+  const rows = state.incub.eggs.map(e => [
+    e.id,
+    e.type,
+    breedName(e.breed),
+    e.added,
+    daysFor(e.type),
+    addDays(e.added,daysFor(e.type)),
+    e.fate,
+    e.note
+  ]);
+
+  return csvFile([
+    'ID','Espèce','Race','Date mise en couveuse',
+    'Durée incubation (jours)','Éclosion prévue',
+    'État','Notes'
+  ], rows);
+}
+
+function buildInvestCsv(){
+  const rows = state.invest.map(i => [
+    i.id,
+    i.date,
+    i.label,
+    i.amount
+  ]);
+
+  return csvFile([
+    'ID','Date','Libellé','Montant (€)'
+  ], rows);
+}
+
+function buildSalesCsv(){
+  const rows = state.hens
+    .filter(h => h.status === 'vendu' && h.sale)
+    .map(h => [
+      h.id,
+      h.name,
+      h.species,
+      breedName(h.breedId),
+      h.sale.date,
+      h.sale.price
+    ]);
+
+  return csvFile([
+    'ID animal','Nom','Espèce','Race',
+    'Date vente','Prix vente (€)'
+  ], rows);
+}
+
+/* ---------- Liste des exports ---------- */
+
+function getAllExports(){
+  return {
+    'animaux.csv': buildAnimalsCsv(),
+    'oeufs_pondus.csv': buildEggsCsv(),
+    'races.csv': buildBreedsCsv(),
+    'especes.csv': buildSpeciesCsv(),
+    'couveuse.csv': buildIncubCsv(),
+    'investissements.csv': buildInvestCsv(),
+    'ventes.csv': buildSalesCsv(),
+    'bilan.csv': buildCsv(),
+    'sauvegarde_complete.json':
+      JSON.stringify(state,null,2)
+  };
+}
+
+/* ---------- Téléchargement CSV ---------- */
+
+function downloadExport(filename, content){
+  const blob = new Blob(
+    [content],
+    {type:'text/csv;charset=utf-8'}
+  );
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+
+  a.href = url;
+  a.download = filename;
+
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url),4000);
+}
+
+/* ---------- Export ZIP complet ---------- */
+
+async function downloadAllExports(){
+  if(!window.JSZip){
+    alert('La bibliothèque ZIP n’a pas pu être chargée.');
+    return;
+  }
+
+  const zip = new JSZip();
+  const files = getAllExports();
+
+  Object.entries(files).forEach(([name,content]) => {
+    zip.file(name,content);
+  });
+
+  const blob = await zip.generateAsync({
+    type:'blob',
+    compression:'DEFLATE',
+    compressionOptions:{level:6}
+  });
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+
+  a.href = url;
+  a.download = `poulailler-export-complet-${todayStr()}.zip`;
+
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url),5000);
+}
+
+
 const backupBtn = () => `<div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde</button></div>`;
 
 /* ---------- Fenêtres ---------- */
@@ -1019,7 +1229,54 @@ function act(a, d, el, ev){
       }
       break;
     }
-    case 'exportCsv': ui.sheet = {type:'export', text: buildCsv(), name:`poulailler-bilan-${todayStr()}.csv`}; break;
+    case 'exportCsv':
+  ui.sheet = {type:'export', msg:'', error:''};
+  break;
+
+case 'exportOne': {
+  const files = getAllExports();
+
+  const names = {
+    'Animaux':'animaux.csv',
+    'Œufs pondus':'oeufs_pondus.csv',
+    'Races':'races.csv',
+    'Espèces':'especes.csv',
+    'Couveuse':'couveuse.csv',
+    'Investissements':'investissements.csv',
+    'Ventes':'ventes.csv',
+    'Bilan':'bilan.csv'
+  };
+
+  const filename = names[d.export];
+
+  if(filename && files[filename]){
+    downloadExport(
+      `poulailler-${filename}`,
+      files[filename]
+    );
+    ui.sheet.msg = `Export ${d.export} lancé.`;
+    ui.sheet.error = '';
+  }
+  break;
+}
+
+case 'exportAll': {
+  downloadAllExports()
+    .then(() => {
+      if(ui.sheet){
+        ui.sheet.msg = 'Export complet téléchargé.';
+        ui.sheet.error = '';
+        render();
+      }
+    })
+    .catch(err => {
+      if(ui.sheet){
+        ui.sheet.error = 'Erreur lors de la création du ZIP : ' + err.message;
+        render();
+      }
+    });
+  return;
+}
     case 'shareCsv': {
       const s = ui.sheet, content = '\ufeff' + s.text;   /* BOM : Excel lit bien les accents */
       const done = (msg, isErr) => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = isErr ? '' : msg; ui.sheet.error = isErr ? msg : ''; render(); } };
