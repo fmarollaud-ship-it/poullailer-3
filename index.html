@@ -553,17 +553,43 @@ function viewStats(){
   ${backupBtn()}`;
 }
 /* ---------- Export CSV du bilan ---------- */
+
 function buildCsv(){
-  const f = ui.filter, t = todayStr();
-  const eggs = f === 'all' ? state.eggs : state.eggs.filter(e => e.type === f);
-  const cols = f === 'all' ? state.types : [f];
-  const q = v => { const x = String(v ?? ''); return /[;"\n\r]/.test(x) ? '"' + x.replace(/"/g,'""') + '"' : x; };
+  const f = ui.filter || 'all';
+  const t = todayStr();
+
+  const eggs = (state.eggs || []).filter(e =>
+    f === 'all' || e.type === f
+  );
+
+  const cols = f === 'all' ? (state.types || []) : [f];
+
+  const q = v => {
+    const x = String(v ?? '');
+    return /[;"\n\r]/.test(x)
+      ? '"' + x.replace(/"/g,'""') + '"'
+      : x;
+  };
+
   const line = a => a.map(q).join(';');
-    const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
-  const days = n => Array.from({length:n}, (_,i) => addDays(t, -(n-1-i)));
-  const sum = a => a.reduce((s,d) => s + (tl[d]||0), 0);
-  const d30 = days(30), s7 = sum(days(7)), s30 = sum(d30);
+
+  const tl = {};
+  eggs.forEach(e => {
+    tl[e.date] = (tl[e.date] || 0) + 1;
+  });
+
+  const days = n => Array.from(
+    {length:n},
+    (_,i) => addDays(t, -(n-1-i))
+  );
+
+  const sum = a => a.reduce((s,d) => s + (tl[d] || 0), 0);
+
+  const d30 = days(30);
+  const s7 = sum(days(7));
+  const s30 = sum(d30);
   const nh = layersOf(f).length;
+
   const out = [];
 
   out.push(line(['Bilan du poulailler']));
@@ -576,39 +602,133 @@ function buildCsv(){
   out.push(line(['Œufs sur 7 jours', s7]));
   out.push(line(['Œufs sur 30 jours', s30]));
   out.push(line(['Femelles actives', nh]));
-  out.push(line(['Taux de ponte sur 7 jours (%)', nh ? Math.round(100 * s7 / (nh * 7)) : '']));
+  out.push(line([
+    'Taux de ponte sur 7 jours (%)',
+    nh ? Math.round(100 * s7 / (nh * 7)) : ''
+  ]));
   out.push('');
 
-  const titles = {d14:'par jour, 14 derniers jours', d30:'par jour, 30 derniers jours', w12:'par semaine, 12 dernières semaines', m12:'par mois, 12 derniers mois'};
+  const titles = {
+    d14:'par jour, 14 derniers jours',
+    d30:'par jour, 30 derniers jours',
+    w12:'par semaine, 12 dernières semaines',
+    m12:'par mois, 12 derniers mois'
+  };
+
   const bs = buildBuckets(ui.range, t);
-  const idx = {}; bs.forEach((b,i) => { idx[b.key] = i; b.c = {}; b.total = 0; });
-  const keyOf = ui.range === 'm12' ? d => d.slice(0,7) : ui.range === 'w12' ? mondayOf : d => d;
-  eggs.forEach(e => { const i = idx[keyOf(e.date)]; if (i === undefined) return; bs[i].c[e.type] = (bs[i].c[e.type]||0) + 1; bs[i].total++; });
-  out.push(line([`Pontes ${titles[ui.range]}`]));
-  out.push(line([ui.range === 'w12' ? 'Semaine (lundi)' : ui.range === 'm12' ? 'Mois' : 'Date', 'Total', ...cols]));
-  bs.forEach(b => out.push(line([b.key, b.total, ...cols.map(c => b.c[c]||0)])));
+
+  bs.forEach(b => {
+    b.c = {};
+    b.total = 0;
+  });
+
+  const idx = {};
+  bs.forEach((b,i) => {
+    idx[b.key] = i;
+  });
+
+  const keyOf = ui.range === 'm12'
+    ? d => d.slice(0,7)
+    : ui.range === 'w12'
+      ? d => mondayOf(d)
+      : d => d;
+
+  eggs.forEach(e => {
+    const i = idx[keyOf(e.date)];
+    if (i === undefined) return;
+
+    bs[i].c[e.type] = (bs[i].c[e.type] || 0) + 1;
+    bs[i].total++;
+  });
+
+  out.push(line([`Pontes ${titles[ui.range] || ''}`]));
+
+  out.push(line([
+    ui.range === 'w12' ? 'Semaine (lundi)' :
+    ui.range === 'm12' ? 'Mois' : 'Date',
+    'Total',
+    ...cols
+  ]));
+
+  bs.forEach(b => {
+    out.push(line([
+      b.key,
+      b.total,
+      ...cols.map(c => b.c[c] || 0)
+    ]));
+  });
+
   out.push('');
 
-  const set30 = new Set(d30), ph = {};
-  eggs.forEach(e => { if (set30.has(e.date)) { const k = e.breed || ''; ph[k] = (ph[k]||0) + 1; } });
+  const set30 = new Set(d30);
+  const ph = {};
+
+  eggs.forEach(e => {
+    if (set30.has(e.date)) {
+      const k = e.breed || '';
+      ph[k] = (ph[k] || 0) + 1;
+    }
+  });
+
   const females = layersOf(f);
-  const rows = state.breeds.filter(b => f === 'all' || b.species === f)
-    .map(b => ({name:b.name, sp:b.species, c:ph[b.id]||0, fem:females.filter(h => h.breedId === b.id).length}))
-    .filter(r => r.c || r.fem).sort((x,y) => y.c - x.c || x.name.localeCompare(y.name,'fr'));
-  const noBreedFem = females.filter(h => !h.breedId || !state.breeds.some(b => b.id === h.breedId)).length;
-  if (ph[''] || noBreedFem) rows.push({name:'Sans race précisée', sp:'', c:ph['']||0, fem:noBreedFem});
+
+  const breeds = state.breeds || [];
+  const hens = state.hens || [];
+
+  const rows = breeds
+    .filter(b => f === 'all' || b.species === f)
+    .map(b => ({
+      name:b.name,
+      sp:b.species,
+      c:ph[b.id] || 0,
+      fem:females.filter(h => h.breedId === b.id).length
+    }))
+    .filter(r => r.c || r.fem)
+    .sort((x,y) =>
+      y.c - x.c || x.name.localeCompare(y.name,'fr')
+    );
+
+  const noBreedFem = females.filter(h =>
+    !h.breedId || !breeds.some(b => b.id === h.breedId)
+  ).length;
+
+  if (ph[''] || noBreedFem) {
+    rows.push({
+      name:'Sans race précisée',
+      sp:'',
+      c:ph[''] || 0,
+      fem:noBreedFem
+    });
+  }
+
   out.push(line(['Par race, 30 derniers jours']));
   out.push(line(['Race','Espèce','Œufs','Femelles actives']));
-  rows.forEach(r => out.push(line([r.name, r.sp, r.c, r.fem])));
+
+  rows.forEach(r => {
+    out.push(line([r.name,r.sp,r.c,r.fem]));
+  });
+
   out.push('');
 
   const byDay = {};
-  eggs.forEach(e => { const o = byDay[e.date] || (byDay[e.date] = {}); o[e.type] = (o[e.type]||0) + 1; });
-  out.push(line(['Détail par jour (tous les jours avec des œufs)']));
-  out.push(line(['Date','Total', ...cols]));
-  Object.keys(byDay).sort().forEach(d => out.push(line([d, tl[d], ...cols.map(c => byDay[d][c]||0)])));
 
-  return out.join('\r\n');
+  eggs.forEach(e => {
+    const o = byDay[e.date] || (byDay[e.date] = {});
+    o[e.type] = (o[e.type] || 0) + 1;
+  });
+
+  out.push(line(['Détail par jour (tous les jours avec des œufs)']));
+  out.push(line(['Date','Total',...cols]));
+
+  Object.keys(byDay).sort().forEach(d => {
+    out.push(line([
+      d,
+      tl[d],
+      ...cols.map(c => byDay[d][c] || 0)
+    ]));
+  });
+
+  return '\ufeff' + out.join('\r\n');
 }
 
   
