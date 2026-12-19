@@ -610,6 +610,7 @@ function buildCsv(){
 }
 
 const backupBtn = () => `<div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde</button></div>`;
+  function sheetTheme(){ return `
     <h2>Thème</h2>
     <ul class="list">${Object.entries(THEMES).map(([k,v]) => `<li class="rowli"><button class="rowbtn" data-a="setTheme" data-theme="${k}"><span class="dot" style="background:${v.sw}"></span><div class="grow"><strong>${esc(v.n)}</strong></div>${k === ui.theme ? '<span class="chip ponte">Actif</span>' : ''}</button></li>`).join('')}</ul>
     <div class="row"><button class="link" data-a="close">Fermer</button></div>
