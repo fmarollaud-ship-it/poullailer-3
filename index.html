@@ -135,8 +135,9 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 
 /* Barre d'onglets */
 .tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:10}
-.tabbar nav{max-width:480px;margin:0 auto;display:flex;gap:6px;padding:8px 12px}
-.tabbar button{flex:1;min-height:48px;padding:0 2px;border:0;background:none;color:var(--muted);font-size:12.5px}
+.tabbar nav{position:relative;max-width:480px;margin:0 auto;display:flex;gap:6px;padding:8px 12px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.tabbar nav::-webkit-scrollbar{display:none}
+.tabbar button{flex:1 0 auto;min-height:48px;padding:0 8px;border:0;background:none;color:var(--muted);font-size:12.5px;white-space:nowrap}
 .tabbar button[aria-current="true"]{background:var(--yolk);color:var(--on-yolk)}
 
 .chip.vivant{background:var(--sage-soft);color:var(--sage)}
@@ -846,6 +847,7 @@ function loginView(){
 }
   function render(){
   const y = ui.top ? 0 : window.scrollY; ui.top = false;
+  const navX = (document.querySelector('.tabbar nav') || {}).scrollLeft || 0;
   let body;
   if (!ui.ready) body = '<p class="muted">Chargement…</p>';
   else if (!auth.session) body = loginView();
@@ -857,6 +859,16 @@ else body = ui.tab === 'today' ? viewToday() : ui.tab === 'hens' ? viewHens('a')
   const tabs = [['today','Aujourd’hui'],['incub','Couveuse'],['hens','Animaux'],['orn','Ornement'],['chicks','Poussins'],['stats','Bilan']].map(([k,l]) =>
     `<button data-a="tab" data-tab="${k}" ${ui.tab===k ? 'aria-current="true"' : ''}>${l}</button>`).join('');
   $app.innerHTML = banners + body + sheet + `<div class="tabbar"><nav>${tabs}</nav></div>`;
+    const nav = $app.querySelector('.tabbar nav');
+  if (nav){
+    nav.scrollLeft = navX;
+    const cur = nav.querySelector('[aria-current="true"]');
+    if (cur){
+      const l = cur.offsetLeft - 12, r = cur.offsetLeft + cur.offsetWidth + 12;
+      if (l < nav.scrollLeft) nav.scrollLeft = l;
+      else if (r > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = r - nav.clientWidth;
+    }
+  }
   window.scrollTo(0, y);
   ui.pop = false;
 }
