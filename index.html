@@ -2,13 +2,16 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler</title>
+<title>Poulailler — version Paramètres 2.1</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Poulailler">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="format-detection" content="telephone=no">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <style>
 :root{
   color-scheme: light dark;
@@ -174,7 +177,10 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
+  const APP_VERSION = '2.1.0';
+  const APP_BUILD = '2026-12-20-settings';
   const dependencyErrors = [];
+  document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
   function loadScript(url, check, timeoutMs = 7000){
     return new Promise((resolve, reject) => {
@@ -600,6 +606,9 @@ function viewToday(){
     <button class="round" data-a="prev" aria-label="Jour précédent">‹</button>
     <div class="t"><h1>${esc(title)}</h1><div class="sub">${esc(sub)}</div></div>
     <button class="round" data-a="next" aria-label="Jour suivant" ${isToday ? 'disabled' : ''}>›</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button data-a="tab" data-tab="settings" aria-label="Ouvrir les paramètres">⚙ Paramètres et réglages</button>
   </div>
   <div class="egg" role="img" aria-label="${n} ${n>1?'œufs':'œuf'}">
     <span class="num ${ui.pop ? 'pop' : ''}">${n}</span><span class="cap">${n>1?'œufs':'œuf'}</span>
@@ -1200,6 +1209,7 @@ function viewSettings(){
 
   return `<h1>Paramètres</h1>
     <p class="sub" style="margin-top:6px">Personnalise les durées, les groupes d'œufs et les estimations de ponte.</p>
+    <p class="setting-small" data-build="${APP_BUILD}" style="margin-top:5px">Application v${APP_VERSION} · configuration avancée active</p>
     <div class="row"><button data-a="species">Gérer les espèces</button><button data-a="breeds">Gérer les races</button></div>
     <div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde / restauration</button></div>
     ${ui.settingsError ? `<p class="err" id="settings-feedback">${esc(ui.settingsError)}</p>` : ui.settingsMsg ? `<p class="ok" id="settings-feedback">${esc(ui.settingsMsg)}</p>` : ''}
@@ -1319,12 +1329,23 @@ function loginView(){
   let body;
   if (!ui.ready) body = '<p class="muted">Chargement…</p>';
   else if (!auth.session) body = loginView();
-else body = ui.tab === 'today' ? viewToday() : ui.tab === 'hens' ? viewHens('a') : ui.tab === 'orn' ? viewHens('o') : ui.tab === 'chicks' ? viewHens('j') : ui.tab === 'incub' ? viewIncub() : ui.tab === 'stats' ? viewStats() : viewSettings();
+  else {
+    const views = {
+      today: viewToday,
+      incub: viewIncub,
+      hens: () => viewHens('a'),
+      orn: () => viewHens('o'),
+      chicks: () => viewHens('j'),
+      stats: viewStats,
+      settings: viewSettings
+    };
+    body = (views[ui.tab] || viewToday)();
+  }
   const banners =
     (ui.loadFailed ? '<div class="banner">Les données enregistrées n’ont pas pu être lues. Rien n’est sauvegardé pour ne pas les écraser : recharge l’appli.</div>' : '') +
     (!ui.saveOk && !ui.loadFailed ? '<div class="banner">La sauvegarde a échoué. Utilise Sauvegarde / restauration dans Paramètres pour copier tes données.</div>' : '');
   const sheet = !ui.sheet ? '' : ui.sheet.type === 'hen' ? sheetHen() : ui.sheet.type === 'species' ? sheetSpecies() : ui.sheet.type === 'breeds' ? sheetBreeds() : ui.sheet.type === 'export' ? sheetExport() : ui.sheet.type === 'iegg' ? sheetIegg() : ui.sheet.type === 'incub' ? sheetIncub() : ui.sheet.type === 'money' ? sheetMoney() : ui.sheet.type === 'theme' ? sheetTheme() : ui.sheet.type === 'eggGroup' ? sheetEggGroup() : sheetBackup();
-  const tabs = [['today','Aujourd’hui'],['incub','Couveuse'],['hens','Animaux'],['orn','Ornement'],['chicks','Poussins'],['stats','Bilan'],['settings','Paramètres']].map(([k,l]) =>
+  const tabs = [['today','Aujourd’hui'],['incub','Couveuse'],['hens','Animaux'],['orn','Ornement'],['chicks','Poussins'],['stats','Bilan'],['settings','⚙ Paramètres']].map(([k,l]) =>
     `<button data-a="tab" data-tab="${k}" ${ui.tab===k ? 'aria-current="true"' : ''}>${l}</button>`).join('');
   $app.innerHTML = banners + body + sheet + `<div class="tabbar"><nav>${tabs}</nav></div>`;
     const nav = $app.querySelector('.tabbar nav');
@@ -1782,10 +1803,8 @@ try {
   document.head.appendChild(l);
 } catch(e){}
   /* =====================================================================
-   EXPORTS COMPLETS — version compatible avec le modèle de données actuel
-   Les groupes d'œufs et les catégories personnalisées ne sont pas encore
-   présents dans state / normalize / les formulaires : ils ne sont donc pas
-   annoncés ni exportés artificiellement.
+   EXPORTS COMPLETS — animaux, pontes, groupes d'œufs, catégories,
+   incubations, investissements, ventes et sauvegarde JSON.
    ===================================================================== */
 
 function triggerDownload(name, content, mime){
