@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — catégories de ponte par race 2.3</title>
+<title>Poulailler — catégories de ponte par race 2.4</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -177,8 +177,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.3.0';
-  const APP_BUILD = '2026-12-20-breed-layer-categories';
+  const APP_VERSION = '2.4.0';
+  const APP_BUILD = '2026-12-20-breed-incubation';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -309,7 +309,10 @@ const DEFAULT_LAYER_CATEGORIES = [
   {id:'poule-moyenne', species:'Poule', name:'Pondeuse moyenne', minAgeMonths:36, maxAgeMonths:72, expectedEggsPerWeek:3},
   {id:'poule-agee', species:'Poule', name:'Pondeuse âgée', minAgeMonths:72, maxAgeMonths:null, expectedEggsPerWeek:1}
 ];
-const daysFor = tp => Number(state && state.incubDays && state.incubDays[tp]) || INCUB_DAYS[tp] || 28;
+const daysFor = (tp, breedId) => {
+  const b = breedId && state && state.breeds ? state.breeds.find(x => x.id === breedId && x.species === tp) : null;
+  return Number(b && b.incubDays) || Number(state && state.incubDays && state.incubDays[tp]) || INCUB_DAYS[tp] || 28;
+};
 const fmtEur = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR', {maximumFractionDigits:2}) + ' €';
 const brOpts = (sp, sel) => breedOptions(sp, sel, false).replace(/<option value="__new".*$/, '');
 const LC = '--brick:#A83A29;--brick-soft:#F3DCD6;--amber-soft:#F6E6B8;--c0:#3F6149;--c1:#D98E04;--c2:#2F6F8F;--c3:#8A4F7D;--c4:#A83A29;--c5:#6B7B3A;color-scheme:light;';
@@ -353,7 +356,8 @@ function normalize(o){
 
   const breeds = (Array.isArray(o.breeds) ? o.breeds : [])
     .filter(b => b && b.id && b.name && b.species)
-    .map(b => ({id:b.id, name:String(b.name), species:b.species, eggGroupId:b.eggGroupId || null}));
+    .map(b => ({id:b.id, name:String(b.name), species:b.species, eggGroupId:b.eggGroupId || null,
+      incubDays: Number.isInteger(Number(b.incubDays)) && Number(b.incubDays) >= 1 && Number(b.incubDays) <= 100 ? Number(b.incubDays) : null}));
 
   // Migration douce : chaque ancienne race reçoit un groupe d'œufs à son nom.
   // L'utilisateur pourra ensuite réunir plusieurs races dans un même groupe.
@@ -1150,12 +1154,12 @@ function sheetBackup(){
 function viewIncub(){
   const t = todayStr(), ic = state.incub;
   const gap = (a, b) => Math.round((parse(a) - parse(b)) / 864e5);
-  const hatch = e => addDays(e.added, daysFor(e.type));
+  const hatch = e => addDays(e.added, daysFor(e.type, e.breed));
   const run = ic.eggs.filter(e => e.fate === 'cours').sort((a,b) => hatch(a).localeCompare(hatch(b)));
   const out = ic.eggs.filter(e => e.fate !== 'cours');
   const FATE = {cours:'En cours', clair:'Clair', mort:'Mort'};
   const row = e => {
-    const tot = daysFor(e.type), n = gap(t, e.added) + 1, left = gap(hatch(e), t);
+    const tot = daysFor(e.type, e.breed), n = gap(t, e.added) + 1, left = gap(hatch(e), t);
     const info = e.fate !== 'cours' ? `mis le ${fmtShort(e.added)}`
       : left > 0 ? `jour ${n}/${tot}, éclosion le ${fmtShort(hatch(e))} (J-${left})`
       : left === 0 ? `jour ${n}/${tot}, éclosion prévue aujourd’hui` : `jour ${n}/${tot}, ${pl(-left,'jour')} de retard`;
@@ -1218,9 +1222,13 @@ function henExtra(h, s){
 
 /* ---------- Paramètres ---------- */
 function viewSettings(){
-  const incubationRows = state.types.map((tp,i) => `<div class="setting-row">
-    <label>${esc(tp)}<div class="setting-grid"><input id="incub-days-${i}" type="number" min="1" max="100" step="1" value="${daysFor(tp)}" aria-label="Durée d'incubation pour ${esc(tp)}"><span class="setting-small" style="align-self:center">jours</span></div></label>
-  </div>`).join('');
+  const incubationRows = state.types.map((tp,i) => {
+    const bs = state.breeds.filter(b => b.species === tp).sort(byName);
+    const row = (id, label, v) => `<div class="setting-row"><label>${esc(label)}<div class="setting-grid"><input id="${esc(id)}" type="number" min="1" max="100" step="1" value="${v}" aria-label="Durée d'incubation pour ${esc(label)}"><span class="setting-small" style="align-self:center">jours</span></div></label></div>`;
+    return `<h3 style="font-size:16px;margin:14px 0 2px">${esc(tp)}</h3>` +
+      bs.map(b => row('incub-breed-' + b.id, b.name, daysFor(tp, b.id))).join('') +
+      row(`incub-days-${i}`, bs.length ? 'Sans race précisée' : 'Durée par défaut', daysFor(tp));
+  }).join('');
 
   const groups = state.eggGroups.slice().sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
   const groupCards = groups.map(g => {
@@ -1263,14 +1271,14 @@ function viewSettings(){
 
   return `<h1>Paramètres</h1>
     <p class="sub" style="margin-top:6px">Personnalise les durées, les groupes d'œufs et les estimations de ponte.</p>
-    <p class="setting-small" data-build="${APP_BUILD}" style="margin-top:5px">Application v${APP_VERSION} · catégories liées aux races</p>
+    <p class="setting-small" data-build="${APP_BUILD}" style="margin-top:5px">Application v${APP_VERSION} · catégories et durées d'incubation liées aux races</p>
     <div class="row"><button data-a="species">Gérer les espèces</button><button data-a="breeds">Gérer les races</button></div>
     <div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde / restauration</button></div>
     ${ui.settingsError ? `<p class="err" id="settings-feedback">${esc(ui.settingsError)}</p>` : ui.settingsMsg ? `<p class="ok" id="settings-feedback">${esc(ui.settingsMsg)}</p>` : ''}
 
     <section class="setting-section">
       <h2>Durées d'incubation</h2>
-      <p class="setting-help">La durée est réglée pour chaque espèce. Elle sert à calculer la date d'éclosion prévue dans l'onglet Couveuse.</p>
+      <p class="setting-help">La durée est réglée pour chaque race ; la ligne « Sans race précisée » s'applique aux œufs dont la race n'est pas renseignée. Elle sert à calculer la date d'éclosion prévue dans l'onglet Couveuse.</p>
       ${incubationRows}
       <div class="setting-actions"><button class="primary" data-a="saveIncubDays">Enregistrer les durées</button></div>
     </section>
@@ -1572,16 +1580,19 @@ function act(a, d, el, ev){
       break;
     }
     case 'saveIncubDays': {
-      ui.settingsError = '';
-      const next = {};
-      for (let i=0;i<state.types.length;i++){
-        const n = Number(val(`incub-days-${i}`));
-        if (!Number.isInteger(n) || n < 1 || n > 100){ ui.settingsError = `La durée pour « ${state.types[i]} » doit être comprise entre 1 et 100 jours.`; ui.settingsMsg=''; break; }
-        next[state.types[i]] = n;
-      }
+      ui.settingsError = ''; ui.settingsMsg = '';
+      const readDays = (id, label) => {
+        const n = Number(val(id));
+        if (!Number.isInteger(n) || n < 1 || n > 100){ ui.settingsError = `La durée pour « ${label} » doit être comprise entre 1 et 100 jours.`; return null; }
+        return n;
+      };
+      const next = {}, nextBreeds = {};
+      for (let i=0;i<state.types.length && !ui.settingsError;i++) next[state.types[i]] = readDays(`incub-days-${i}`, state.types[i]);
+      for (const b of state.breeds){ if (ui.settingsError) break; nextBreeds[b.id] = readDays('incub-breed-' + b.id, b.name); }
       if (!ui.settingsError){
         state.incubDays = {...state.incubDays, ...next};
-        ui.settingsMsg = 'Durées d’incubation enregistrées.'; ui.settingsError=''; save();
+        state.breeds.forEach(b => { b.incubDays = nextBreeds[b.id]; });
+        ui.settingsMsg = 'Durées d’incubation enregistrées.'; save();
       }
       break;
     }
@@ -1937,9 +1948,10 @@ function buildBreedsCsv(){
   const rows = state.breeds.map(b => [
     b.id, b.name, b.species, eggGroupName(b.eggGroupId),
     state.hens.filter(h => h.breedId === b.id).length,
-    state.eggs.filter(e => e.breed === b.id).length
+    state.eggs.filter(e => e.breed === b.id).length,
+    daysFor(b.species, b.id)
   ]);
-  return csvFile(['ID','Race','Espèce','Groupe d’œufs','Nombre animaux','Nombre œufs attribués à la race'], rows);
+  return csvFile(['ID','Race','Espèce','Groupe d’œufs','Nombre animaux','Nombre œufs attribués à la race','Durée incubation (jours)'], rows);
 }
 
 function buildSpeciesCsv(){
@@ -1950,13 +1962,13 @@ function buildSpeciesCsv(){
     state.breeds.filter(b => b.species === tp).length,
     state.incub.eggs.filter(e => e.type === tp).length
   ]);
-  return csvFile(['Espèce','Durée incubation (jours)','Nombre animaux','Nombre œufs pondus','Nombre races','Nombre œufs en couveuse'], rows);
+  return csvFile(['Espèce','Durée incubation par défaut (jours)','Nombre animaux','Nombre œufs pondus','Nombre races','Nombre œufs en couveuse'], rows);
 }
 
 function buildIncubCsv(){
   const rows = state.incub.eggs.map(e => [
     e.id, e.type, breedName(e.breed), e.added,
-    daysFor(e.type), addDays(e.added, daysFor(e.type)), e.fate, e.note
+    daysFor(e.type, e.breed), addDays(e.added, daysFor(e.type, e.breed)), e.fate, e.note
   ]);
   return csvFile([
     'ID','Espèce','Race','Date mise en couveuse','Durée incubation (jours)',
