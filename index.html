@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — catégories de ponte par groupe 2.2</title>
+<title>Poulailler — catégories de ponte par race 2.3</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -177,8 +177,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.2.0';
-  const APP_BUILD = '2026-12-20-breed-layer-groups';
+  const APP_VERSION = '2.3.0';
+  const APP_BUILD = '2026-12-20-breed-layer-categories';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -417,14 +417,11 @@ function normalize(o){
   types.forEach(tp => { if (!incubDays[tp]) incubDays[tp] = 28; });
   incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
 
-  // Migration des anciennes catégories par espèce vers les groupes d'œufs.
-  // Chaque ancien groupe de race reçoit sa copie ; ensuite, les races réunies
-  // dans un même groupe partagent automatiquement les mêmes catégories.
-  const sourceCategories = Array.isArray(o.layerCategories)
-    ? o.layerCategories : DEFAULT_LAYER_CATEGORIES;
+  // Catégories de pondeuses : une série de tranches par race (breedId).
+  // Anciennes données (par groupe d'œufs ou par espèce) : copiées sur chaque race concernée.
+  const sourceCategories = Array.isArray(o.layerCategories) ? o.layerCategories : DEFAULT_LAYER_CATEGORIES;
   const layerCategories = [];
   const layerCategoryTemplates = [];
-
   const cleanCategory = c => ({
     id:String(c.id || uid()), name:String(c.name),
     minAgeMonths:Math.max(0, Number(c.minAgeMonths) || 0),
@@ -433,46 +430,29 @@ function normalize(o){
   });
   const validCategory = c => c && c.id && c.name &&
     (c.maxAgeMonths === null || (Number.isFinite(c.maxAgeMonths) && c.maxAgeMonths > c.minAgeMonths));
-
+  const addTemplate = (c, species) => {
+    if (!layerCategoryTemplates.some(x => x.species === species && x.name === c.name && x.minAgeMonths === Number(c.minAgeMonths)))
+      layerCategoryTemplates.push({...cleanCategory(c), species:String(species)});
+  };
   sourceCategories.filter(validCategory).forEach(c => {
-    const groupId = c.eggGroupId || c.groupId || null;
-    if (groupId && eggGroups.some(g => g.id === groupId)) {
-      layerCategories.push({...cleanCategory(c), eggGroupId:String(groupId)});
+    if (c.breedId && breeds.some(b => b.id === c.breedId)){
+      layerCategories.push({...cleanCategory(c), breedId:String(c.breedId)});
       return;
     }
-
-    // Ancien format : c.species. Copie les tranches sur chaque groupe existant
-    // de cette espèce, sans les mélanger entre races qui ont des groupes distincts.
-    if (c.species) {
-      const matchingGroups = eggGroups.filter(g => g.species === c.species);
-      if (matchingGroups.length) {
-        matchingGroups.forEach((g, index) => {
-          const category = cleanCategory(c);
-          if (index > 0) category.id = uid();
-          layerCategories.push({...category, eggGroupId:g.id});
-        });
-      } else {
-        layerCategoryTemplates.push({...cleanCategory(c), species:String(c.species)});
-      }
-    }
-  });
-
-  // Conserver les modèles non encore rattachés, par exemple si aucune race
-  // n'existait au moment de la migration.
-  if (Array.isArray(o.layerCategoryTemplates)) {
-    o.layerCategoryTemplates.filter(validCategory).forEach(c => {
-      const alreadyConfigured = layerCategories.some(x => {
-        const g = eggGroups.find(y => y.id === x.eggGroupId);
-        return g && g.species === c.species;
-      });
-      if (!alreadyConfigured && !layerCategoryTemplates.some(x =>
-        x.species === c.species && x.name === c.name && x.minAgeMonths === Number(c.minAgeMonths))) {
-        layerCategoryTemplates.push({...cleanCategory(c), species:String(c.species || 'Poule')});
-      }
+    const group = c.eggGroupId ? eggGroups.find(g => g.id === c.eggGroupId) : null;
+    const species = c.species || (group && group.species);
+    if (!species) return;
+    const targets = breeds.filter(b => group ? b.eggGroupId === group.id : b.species === species);
+    if (!targets.length){ addTemplate(c, species); return; }
+    targets.forEach((b, i) => {
+      const category = cleanCategory(c);
+      if (i > 0) category.id = uid();
+      layerCategories.push({...category, breedId:b.id});
     });
-  }
-  // Éliminer les modèles d'une espèce dès qu'ils ont été migrés sur un groupe.
-  const configuredSpecies = new Set(layerCategories.map(c => eggGroups.find(g => g.id === c.eggGroupId)?.species).filter(Boolean));
+  });
+  if (Array.isArray(o.layerCategoryTemplates))
+    o.layerCategoryTemplates.filter(validCategory).forEach(c => addTemplate(c, c.species || 'Poule'));
+  const configuredSpecies = new Set(layerCategories.map(c => (breeds.find(b => b.id === c.breedId) || {}).species).filter(Boolean));
   const keptTemplates = layerCategoryTemplates.filter(c => !configuredSpecies.has(c.species));
 
   const invest = (Array.isArray(o.invest) ? o.invest : []).filter(i => i && i.id)
@@ -516,12 +496,10 @@ function ageMonths(birth){
 
 function layerCategoryFor(h){
   if (!h || h.role !== 'f' || h.purpose === 'ornement' || !h.breedId) return null;
-  const groupId = groupForBreed(h.breedId);
-  if (!groupId) return null;
   const age = ageMonths(h.birth);
   if (age === null) return null;
   return state.layerCategories
-    .filter(c => c.eggGroupId === groupId)
+    .filter(c => c.breedId === h.breedId)
     .sort((a,b) => a.minAgeMonths - b.minAgeMonths)
     .find(c => age >= c.minAgeMonths && (c.maxAgeMonths === null || age < c.maxAgeMonths)) || null;
 }
@@ -535,25 +513,18 @@ function layingExpectation(){
   return {hens:hens.length, classified:byCategory.reduce((n,x)=>n+x.count,0), expected:byCategory.reduce((n,x)=>n+x.expected,0), byCategory};
 }
 
-function seedLayerCategoriesForGroup(group){
-  if (!group || state.layerCategories.some(c => c.eggGroupId === group.id)) return;
-
-  // Priorité aux réglages d'un groupe existant de la même espèce : un nouveau
-  // groupe démarre ainsi avec des règles cohérentes et reste personnalisable.
-  const sourceGroup = state.eggGroups.find(g => g.id !== group.id && g.species === group.species &&
-    state.layerCategories.some(c => c.eggGroupId === g.id));
-  let templates = sourceGroup
-    ? state.layerCategories.filter(c => c.eggGroupId === sourceGroup.id)
-    : state.layerCategoryTemplates.filter(c => c.species === group.species);
-
-  if (!templates.length && group.species === 'Poule') templates = DEFAULT_LAYER_CATEGORIES;
-
+function seedLayerCategoriesForBreed(breed){
+  if (!breed || state.layerCategories.some(c => c.breedId === breed.id)) return;
+  const source = state.breeds.find(b => b.id !== breed.id && b.species === breed.species &&
+    state.layerCategories.some(c => c.breedId === b.id));
+  let templates = source ? state.layerCategories.filter(c => c.breedId === source.id)
+    : state.layerCategoryTemplates.filter(c => c.species === breed.species);
+  if (!templates.length && breed.species === 'Poule') templates = DEFAULT_LAYER_CATEGORIES;
   templates.forEach(c => state.layerCategories.push({
-    id:uid(), eggGroupId:group.id, name:c.name,
-    minAgeMonths:c.minAgeMonths, maxAgeMonths:c.maxAgeMonths,
-    expectedEggsPerWeek:c.expectedEggsPerWeek
+    id:uid(), breedId:breed.id, name:c.name,
+    minAgeMonths:c.minAgeMonths, maxAgeMonths:c.maxAgeMonths, expectedEggsPerWeek:c.expectedEggsPerWeek
   }));
-  state.layerCategoryTemplates = state.layerCategoryTemplates.filter(c => c.species !== group.species);
+  state.layerCategoryTemplates = state.layerCategoryTemplates.filter(c => c.species !== breed.species);
 }
 
 function ensureBreedEggGroup(breed){
@@ -563,8 +534,8 @@ function ensureBreedEggGroup(breed){
     group = {id:uid(), name:breed.name, species:breed.species};
     state.eggGroups.push(group);
     breed.eggGroupId = group.id;
-    seedLayerCategoriesForGroup(group);
   }
+  seedLayerCategoriesForBreed(breed);
   return group;
 }
 const tally = () => { const m = {}; for (const e of state.eggs) m[e.date] = (m[e.date]||0) + 1; return m; };
@@ -656,7 +627,7 @@ function viewToday(){
   const expectationView = expectation.hens ? `<div class="setting-section" style="margin-top:12px;padding:10px 12px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>Potentiel de ponte estimé</strong><strong>${expectation.expected.toLocaleString('fr-FR',{maximumFractionDigits:1})} œufs / semaine</strong></div>
     <div class="setting-small">${expectation.classified} poule${expectation.classified>1?'s':''} classée${expectation.classified>1?'s':''} sur ${expectation.hens} en ponte, selon leur âge et les réglages.</div>
-    ${expectation.byCategory.length ? `<div class="setting-small" style="margin-top:5px">${expectation.byCategory.map(x => `${esc(x.category.name)} : ${x.count} × ${x.category.expectedEggsPerWeek} = ${x.expected} œufs/sem.`).join(' · ')}</div>` : ''}
+    ${expectation.byCategory.length ? `<div class="setting-small" style="margin-top:5px">${expectation.byCategory.map(x => `${esc(breedName(x.category.breedId))} · ${esc(x.category.name)} : ${x.count} × ${x.category.expectedEggsPerWeek} = ${x.expected} œufs/sem.`).join(' · ')}</div>` : ''}
   </div>` : '';
 
   let who = '';
@@ -1091,7 +1062,7 @@ function sheetHen(){
       <label>Date de naissance<input id="f-birth" type="date" value="${esc(h.birth)}" max="${todayStr()}"></label>
       <label>Bague<input id="f-ring" value="${esc(h.ring)}" autocomplete="off"></label>
     </div>
-    ${h.role === 'f' && h.purpose !== 'ornement' ? `<p class="setting-small" style="margin-top:8px">Catégorie automatique : <strong>${esc(layerCategoryFor(h)?.name || (h.birth ? 'Aucune tranche ne correspond' : 'renseigne la date de naissance'))}</strong>. Elle dépend des tranches d'âge définies dans Paramètres.</p>` : ''}
+    ${h.role === 'f' && h.purpose !== 'ornement' ? `<p class="setting-small" style="margin-top:8px">Catégorie automatique : <strong>${esc(layerCategoryFor(h)?.name || (!h.breedId ? 'renseigne la race' : h.birth ? 'Aucune tranche ne correspond' : 'renseigne la date de naissance'))}</strong>. Elle dépend des tranches d'âge définies dans Paramètres.</p>` : ''}
     <label>Note<textarea id="f-note" rows="3">${esc(h.note)}</textarea></label>
     <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveHen">Enregistrer</button></div>
     ${s.id ? henExtra(state.hens.find(x => x.id === s.id), s) : ''}
@@ -1256,8 +1227,7 @@ function viewSettings(){
     const breeds = state.breeds.filter(b => b.eggGroupId === g.id).map(b => b.name);
     const usedEggs = state.eggs.filter(e => eggGroupIdOfEgg(e) === g.id).length;
     const assigned = state.breeds.some(b => b.eggGroupId === g.id);
-    const hasCategories = state.layerCategories.some(c => c.eggGroupId === g.id);
-    const canDelete = !assigned && !usedEggs && !hasCategories;
+    const canDelete = !assigned && !usedEggs;
     return `<div class="setting-card"><strong>${esc(g.name)}</strong><div class="setting-small">${esc(g.species)} · ${breeds.length ? 'Races : ' + esc(breeds.join(', ')) : 'Aucune race associée'} · ${usedEggs} œuf(s) enregistré(s)</div>
       <div class="setting-actions"><button data-a="renameEggGroup" data-id="${esc(g.id)}">Renommer</button>${canDelete ? `<button class="danger" data-a="delEggGroup" data-id="${esc(g.id)}">Supprimer</button>` : ''}</div></div>`;
   }).join('');
@@ -1269,10 +1239,9 @@ function viewSettings(){
     return `<div class="setting-row"><strong>${esc(tp)}</strong>${breeds.map(b => `<label>${esc(b.name)}<select data-group-breed="${esc(b.id)}">${options.map(g => `<option value="${esc(g.id)}" ${g.id === b.eggGroupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`).join('')}</div>`;
   }).join('');
 
-  const categoryCards = groups.map(g => {
-    const breeds = state.breeds.filter(b => b.eggGroupId === g.id).sort(byName);
-    const categories = state.layerCategories.filter(c => c.eggGroupId === g.id).sort((a,b) => a.minAgeMonths-b.minAgeMonths);
-    const breedText = breeds.length ? breeds.map(b => b.name).join(', ') : 'Aucune race associée pour le moment';
+  const sortedBreeds = state.breeds.slice().sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
+  const categoryCards = sortedBreeds.map(b => {
+    const categories = state.layerCategories.filter(c => c.breedId === b.id).sort((x,y) => x.minAgeMonths-y.minAgeMonths);
     const categoryRows = categories.map(c => `
       <div class="setting-card">
         <label>Nom<input id="lc-name-${esc(c.id)}" value="${esc(c.name)}" autocomplete="off"></label>
@@ -1284,18 +1253,17 @@ function viewSettings(){
         <div class="setting-actions"><button class="primary" data-a="saveLayerCategory" data-id="${esc(c.id)}">Enregistrer</button><button class="danger" data-a="delLayerCategory" data-id="${esc(c.id)}">Supprimer</button></div>
       </div>`).join('');
     return `<div class="setting-card">
-      <strong>${esc(g.name)}</strong>
-      <p class="setting-small">${esc(g.species)} · Races concernées : ${esc(breedText)}</p>
-      ${categoryRows || '<p class="setting-small" style="margin-top:8px">Aucune catégorie définie pour ce groupe.</p>'}
+      <strong>${esc(b.name)}</strong>
+      <p class="setting-small">${esc(b.species)} · Groupe d'œufs : ${esc(eggGroupName(b.eggGroupId) || 'aucun')}</p>
+      ${categoryRows || '<p class="setting-small" style="margin-top:8px">Aucune catégorie définie pour cette race.</p>'}
     </div>`;
   }).join('');
-
-  const defaultGroup = groups.find(g => g.species === 'Poule') || groups[0] || null;
-  const groupOptions = groups.map(g => `<option value="${esc(g.id)}" ${defaultGroup && g.id === defaultGroup.id ? 'selected' : ''}>${esc(g.name)} — ${esc(g.species)}</option>`).join('');
+  const defaultBreed = sortedBreeds.find(b => b.species === 'Poule') || sortedBreeds[0] || null;
+  const breedOptionsHtml = sortedBreeds.map(b => `<option value="${esc(b.id)}" ${defaultBreed && b.id === defaultBreed.id ? 'selected' : ''}>${esc(b.name)} — ${esc(b.species)}</option>`).join('');
 
   return `<h1>Paramètres</h1>
     <p class="sub" style="margin-top:6px">Personnalise les durées, les groupes d'œufs et les estimations de ponte.</p>
-    <p class="setting-small" data-build="${APP_BUILD}" style="margin-top:5px">Application v${APP_VERSION} · catégories liées aux groupes d'œufs</p>
+    <p class="setting-small" data-build="${APP_BUILD}" style="margin-top:5px">Application v${APP_VERSION} · catégories liées aux races</p>
     <div class="row"><button data-a="species">Gérer les espèces</button><button data-a="breeds">Gérer les races</button></div>
     <div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde / restauration</button></div>
     ${ui.settingsError ? `<p class="err" id="settings-feedback">${esc(ui.settingsError)}</p>` : ui.settingsMsg ? `<p class="ok" id="settings-feedback">${esc(ui.settingsMsg)}</p>` : ''}
@@ -1309,46 +1277,46 @@ function viewSettings(){
 
     <section class="setting-section">
       <h2>Groupes d'œufs</h2>
-      <p class="setting-help">Associe plusieurs races au même groupe lorsque leurs œufs sont visuellement identiques. Les pontes et les catégories de pondeuses seront alors communes à toutes les races du groupe.</p>
+      <p class="setting-help">Associe plusieurs races au même groupe lorsque leurs œufs sont visuellement identiques. Leurs œufs seront alors comptés ensemble. Les catégories de pondeuses restent propres à chaque race.</p>
       <div class="setting-grid">
         <label>Espèce<select id="eg-new-species">${state.types.map(tp => `<option value="${esc(tp)}">${esc(tp)}</option>`).join('')}</select></label>
         <label>Nom du groupe<input id="eg-new-name" placeholder="Ex. Œufs bruns moyens" autocomplete="off"></label>
       </div>
       <div class="setting-actions"><button data-a="addEggGroup" class="primary">Créer le groupe</button></div>
       ${groupCards ? `<h3 style="font-size:16px;margin:16px 0 4px">Groupes existants</h3>${groupCards}` : '<p class="setting-small">Aucun groupe créé pour le moment.</p>'}
-      ${mappings ? `<h3 style="font-size:16px;margin:16px 0 4px">Associer les races</h3><p class="setting-small">Quand tu changes le groupe d'une race, sa catégorie de pondeuse suit automatiquement le nouveau groupe.</p>${mappings}` : '<p class="setting-small" style="margin-top:12px">Ajoute d’abord des races pour pouvoir les associer à un groupe.</p>'}
+      ${mappings ? `<h3 style="font-size:16px;margin:16px 0 4px">Associer les races</h3><p class="setting-small">Le groupe sert uniquement à compter les œufs : changer le groupe d'une race ne modifie pas ses catégories de pondeuses.</p>${mappings}` : '<p class="setting-small" style="margin-top:12px">Ajoute d’abord des races pour pouvoir les associer à un groupe.</p>'}
     </section>
 
     <section class="setting-section">
-      <h2>Catégories de pondeuses par groupe d'œufs</h2>
-      <p class="setting-help">Chaque groupe possède ses propres tranches d'âge et son objectif d'œufs par semaine. Une race seule utilise les catégories de son groupe individuel. Si plusieurs races partagent un groupe d'œufs, elles partagent aussi ces catégories et leurs objectifs. La catégorie d'une femelle est calculée selon sa date de naissance.</p>
-      ${categoryCards || '<p class="setting-small">Crée d’abord une race ou un groupe d’œufs pour définir ses catégories de pondeuses.</p>'}
-      <h3 style="font-size:16px;margin:16px 0 4px">Ajouter une catégorie à un groupe</h3>
-      ${groups.length ? `<label>Groupe d'œufs<select id="lc-new-group">${groupOptions}</select></label>` : '<p class="setting-small">Aucun groupe disponible. Ajoute une race ou crée un groupe d’œufs auparavant.</p>'}
+      <h2>Catégories de pondeuses par race</h2>
+      <p class="setting-help">Chaque race possède ses propres tranches d'âge et son objectif d'œufs par semaine, quel que soit son groupe d'œufs. La catégorie d'une femelle est calculée selon sa race et sa date de naissance.</p>
+      ${categoryCards || '<p class="setting-small">Crée d’abord une race pour définir ses catégories de pondeuses.</p>'}
+      <h3 style="font-size:16px;margin:16px 0 4px">Ajouter une catégorie à une race</h3>
+      ${sortedBreeds.length ? `<label>Race<select id="lc-new-breed">${breedOptionsHtml}</select></label>` : '<p class="setting-small">Aucune race disponible. Ajoute d’abord une race.</p>'}
       <div class="setting-grid">
         <label>Nom<input id="lc-new-name" placeholder="Ex. Très bonne pondeuse"></label>
         <label>Âge minimum (mois)<input id="lc-new-min" type="number" min="0" max="600" value="6"></label>
         <label>Âge maximum (mois)<input id="lc-new-max" type="number" min="1" max="600" value="36" placeholder="Vide = sans limite"></label>
         <label>Œufs attendus / semaine<input id="lc-new-eggs" type="number" min="0" max="50" step="0.5" value="5"></label>
       </div>
-      <div class="setting-actions"><button class="primary" data-a="addLayerCategory" ${groups.length ? '' : 'disabled'}>Ajouter la catégorie</button></div>
+      <div class="setting-actions"><button class="primary" data-a="addLayerCategory" ${sortedBreeds.length ? '' : 'disabled'}>Ajouter la catégorie</button></div>
       <p class="setting-small" style="margin-top:10px">Les bornes sont en mois : le début est inclus et la fin est exclue. Les objectifs sont des moyennes estimatives, pas des garanties de ponte.</p>
     </section>`;
 }
 function validateLayerCategory(candidate, excludeId){
   const min = candidate.minAgeMonths;
   const max = candidate.maxAgeMonths === null ? Infinity : candidate.maxAgeMonths;
-  if (!candidate.eggGroupId || !state.eggGroups.some(g => g.id === candidate.eggGroupId)) return 'Choisis un groupe d’œufs valide.';
+  if (!candidate.breedId || !state.breeds.some(b => b.id === candidate.breedId)) return 'Choisis une race valide.';
   if (!candidate.name.trim()) return 'Donne un nom à cette catégorie.';
   if (!Number.isInteger(min) || min < 0 || min > 600) return 'L’âge minimum doit être un nombre entier entre 0 et 600 mois.';
   if (!(max === Infinity || (Number.isInteger(max) && max > min && max <= 600))) return 'L’âge maximum doit être supérieur au minimum, ou rester vide pour une tranche sans limite.';
   if (!Number.isFinite(candidate.expectedEggsPerWeek) || candidate.expectedEggsPerWeek < 0 || candidate.expectedEggsPerWeek > 50) return 'Le nombre d’œufs attendus doit être compris entre 0 et 50 par semaine.';
   const overlap = state.layerCategories.some(c => {
-    if (c.id === excludeId || c.eggGroupId !== candidate.eggGroupId) return false;
+    if (c.id === excludeId || c.breedId !== candidate.breedId) return false;
     const cMax = c.maxAgeMonths === null ? Infinity : c.maxAgeMonths;
     return min < cMax && c.minAgeMonths < max;
   });
-  return overlap ? 'Cette tranche chevauche une autre catégorie du même groupe d’œufs. Modifie les âges pour éviter le chevauchement.' : '';
+  return overlap ? 'Cette tranche chevauche une autre catégorie de la même race. Modifie les âges pour éviter le chevauchement.' : '';
 }
 
 /* ---------- Argent ---------- */
@@ -1563,7 +1531,7 @@ function act(a, d, el, ev){
       if (state.breeds.some(b => b.species === sp && b.name.toLowerCase() === name.toLowerCase())){ ui.sheet.error = 'Cette race existe déjà pour cette espèce.'; break; }
       const breed = {id:uid(), name, species:sp, eggGroupId:null};
       state.breeds.push(breed); ensureBreedEggGroup(breed);
-      ui.sheet.error = ''; ui.sheet.msg = `« ${name} » ajoutée avec son propre groupe d'œufs. Tu pourras la regrouper avec une autre race dans Paramètres.`; save(); break;
+      ui.sheet.error = ''; ui.sheet.msg = `« ${name} » ajoutée avec son propre groupe d'œufs et ses catégories de pondeuses (à ajuster dans Paramètres). Tu pourras la regrouper avec une autre race pour compter les œufs ensemble.`; save(); break;
     }
     case 'renameBreed': ui.sheet.edit = d.id; ui.sheet.error = ''; ui.sheet.msg = ''; break;
     case 'renameOk': {
@@ -1576,7 +1544,7 @@ function act(a, d, el, ev){
     case 'delBreed': {
       const id = d.id;
       const used = state.hens.some(h => h.breedId === id) || state.eggs.some(e => e.breed === id);
-      if (!used){ state.breeds = state.breeds.filter(b => b.id !== id); ui.sheet.error = ''; ui.sheet.msg = ''; save(); }
+      if (!used){ state.breeds = state.breeds.filter(b => b.id !== id); state.layerCategories = state.layerCategories.filter(c => c.breedId !== id); ui.sheet.error = ''; ui.sheet.msg = ''; save(); }
       break;
     }
     case 'addSpecies': {
@@ -1623,8 +1591,7 @@ function act(a, d, el, ev){
       if (state.eggGroups.some(g => g.species === species && g.name.toLowerCase() === name.toLowerCase())){ ui.settingsError = 'Ce groupe existe déjà pour cette espèce.'; ui.settingsMsg=''; break; }
       const group = {id:uid(), name, species};
       state.eggGroups.push(group);
-      seedLayerCategoriesForGroup(group);
-      ui.settingsError=''; ui.settingsMsg=`Groupe « ${name} » créé. Ses catégories de pondeuses sont prêtes à être personnalisées.`; save(); break;
+      ui.settingsError=''; ui.settingsMsg=`Groupe « ${name} » créé.`; save(); break;
     }
     case 'renameEggGroup': ui.sheet = {type:'eggGroup', id:d.id}; break;
     case 'saveEggGroup': {
@@ -1638,14 +1605,13 @@ function act(a, d, el, ev){
       const id = d.id;
       const usedByBreed = state.breeds.some(b => b.eggGroupId === id);
       const usedByEgg = state.eggs.some(e => eggGroupIdOfEgg(e) === id);
-      const hasCategories = state.layerCategories.some(c => c.eggGroupId === id);
-      if (usedByBreed || usedByEgg || hasCategories){ ui.settingsError = 'Ce groupe est encore utilisé. Réaffecte les races, conserve les œufs historiques ou supprime ses catégories avant de le retirer.'; ui.settingsMsg=''; }
+      if (usedByBreed || usedByEgg){ ui.settingsError = 'Ce groupe est encore utilisé. Réaffecte ses races avant de le retirer (les œufs déjà rattachés au groupe le bloquent aussi).'; ui.settingsMsg=''; }
       else { state.eggGroups = state.eggGroups.filter(g => g.id !== id); ui.settingsError=''; ui.settingsMsg='Groupe supprimé.'; save(); }
       break;
     }
     case 'addLayerCategory': {
       const maxRaw = val('lc-new-max').trim();
-      const candidate = {id:uid(), eggGroupId:val('lc-new-group'), name:val('lc-new-name').trim(),
+      const candidate = {id:uid(), breedId:val('lc-new-breed'), name:val('lc-new-name').trim(),
         minAgeMonths:Number(val('lc-new-min')), maxAgeMonths:maxRaw === '' ? null : Number(maxRaw),
         expectedEggsPerWeek:Number(val('lc-new-eggs'))};
       const error = validateLayerCategory(candidate, null);
@@ -1656,7 +1622,7 @@ function act(a, d, el, ev){
       const id = d.id, old = state.layerCategories.find(c => c.id === id);
       if (!old) break;
       const maxRaw = val(`lc-max-${id}`).trim();
-      const candidate = {id, eggGroupId:old.eggGroupId, name:val(`lc-name-${id}`).trim(),
+      const candidate = {id, breedId:old.breedId, name:val(`lc-name-${id}`).trim(),
         minAgeMonths:Number(val(`lc-min-${id}`)), maxAgeMonths:maxRaw === '' ? null : Number(maxRaw),
         expectedEggsPerWeek:Number(val(`lc-eggs-${id}`))};
       const error = validateLayerCategory(candidate, id);
@@ -1839,7 +1805,7 @@ document.addEventListener('change', ev => {
     const group = state.eggGroups.find(g => g.id === target.value);
     if (breed && group && breed.species === group.species){
       breed.eggGroupId = group.id;
-      ui.settingsMsg = `La race « ${breed.name} » est associée au groupe « ${group.name} ». Ses catégories de pondeuses suivent automatiquement ce groupe.`;
+      ui.settingsMsg = `La race « ${breed.name} » est associée au groupe « ${group.name} ». Ses catégories de pondeuses restent propres à la race.`;
       ui.settingsError = '';
       save();
       render();
@@ -2007,12 +1973,11 @@ function buildEggGroupsCsv(){
 
 function buildLayerCategoriesCsv(){
   const rows = state.layerCategories.map(c => {
-    const group = state.eggGroups.find(g => g.id === c.eggGroupId);
-    const breeds = state.breeds.filter(b => b.eggGroupId === c.eggGroupId).map(b => b.name).join(', ');
-    return [c.id, group ? group.species : '', c.eggGroupId, group ? group.name : '', breeds,
+    const b = state.breeds.find(x => x.id === c.breedId);
+    return [c.id, b ? b.species : '', c.breedId, b ? b.name : '', b ? eggGroupName(b.eggGroupId) : '',
       c.name, c.minAgeMonths, c.maxAgeMonths ?? '', c.expectedEggsPerWeek];
   });
-  return csvFile(['ID','Espèce','ID groupe d’œufs','Groupe d’œufs','Races associées','Catégorie','Âge minimum (mois)','Âge maximum (mois, exclusif)','Œufs attendus / semaine'], rows);
+  return csvFile(['ID','Espèce','ID race','Race','Groupe d’œufs','Catégorie','Âge minimum (mois)','Âge maximum (mois, exclusif)','Œufs attendus / semaine'], rows);
 }
 
 function buildInvestCsv(){
