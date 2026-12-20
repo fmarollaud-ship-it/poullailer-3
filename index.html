@@ -1557,6 +1557,125 @@ try {
   const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png');
   document.head.appendChild(l);
 } catch(e){}
+  /* =====================================================================
+   POULAILLER — correctif des exports (1 seul bloc, aucun autre changement)
+   À COLLER juste avant le commentaire « Démarrage » (le dernier, avant initRemote), donc après le bloc Réglages.
+   Les fonctions redéclarées ici remplacent celles du dessus (la dernière déclaration gagne).
+   ===================================================================== */
+
+/* ---------- Envoi du fichier : feuille de partage du téléphone, sinon téléchargement ---------- */
+async function deliverFile(name, content, mime){
+  const blob = content instanceof Blob ? content : new Blob([content], {type: mime});
+  let file = null;
+  try { file = new File([blob], name, {type: mime}); } catch(e){}
+  if (file && navigator.canShare && navigator.canShare({files:[file]})){
+    try { await navigator.share({files:[file], title:name}); return 'shared'; }
+    catch(e){ if (e && e.name === 'AbortError') return 'cancelled'; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return 'downloaded';
+}
+function downloadExport(name, content){ return deliverFile(name, content, 'text/csv'); }
+async function downloadAllExports(){
+  if (!window.JSZip) throw new Error('la bibliothèque ZIP n’est pas chargée');
+  const zip = new JSZip();
+  Object.entries(getAllExports()).forEach(([n, c]) => zip.file(n, c));
+  const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE', compressionOptions:{level:6}});
+  return deliverFile(`poulailler-export-complet-${todayStr()}.zip`, blob, 'application/zip');
+}
+
+/* ---------- Fichiers qui tiennent compte des groupes d'œufs et des catégories ---------- */
+function buildAnimalsCsv(){
+  const rows = state.hens.map(h => [h.id, h.name, h.species, breedName(h.breedId), ROLES[h.role] || h.role, stLabel(h), h.birth, ageOf(h.birth),
+    catOf(h), h.ring, h.purpose === 'ornement' ? 'Ornementation' : 'Élevage', h.sale?.date || '', h.sale?.price ?? '', h.note]);
+  return csvFile(['ID','Nom','Espèce','Race','Sexe','Statut','Naissance','Âge','Catégorie de pondeuse','Bague','Destination','Date vente','Prix vente (€)','Notes'], rows);
+}
+function buildEggsCsv(){
+  const rows = state.eggs.map(e => { const g = grpOf(eggKey(e)); return [e.id, e.date, e.type, breedName(e.breed), g ? g.name : '']; });
+  return csvFile(['ID','Date','Espèce','Race','Groupe d’œufs'], rows);
+}
+function buildBreedsCsv(){
+  const rows = state.breeds.map(b => [b.id, b.name, b.species, (grpOf(b.groupId) || {}).name || '',
+    state.hens.filter(h => h.breedId === b.id).length, state.eggs.filter(e => e.breed === b.id).length]);
+  return csvFile(['ID','Race','Espèce','Groupe d’œufs','Nombre animaux','Nombre œufs saisis par race'], rows);
+}
+function buildGroupsCsv(){
+  const rows = state.groups.map(g => { const bs = state.breeds.filter(b => b.groupId === g.id);
+    return [g.id, g.name, g.species, bs.map(b => b.name).join(' + '), state.hens.filter(h => bs.some(b => b.id === h.breedId)).length, state.eggs.filter(e => eggKey(e) === g.id).length]; });
+  return csvFile(['ID','Groupe d’œufs','Espèce','Races','Nombre animaux','Nombre œufs'], rows);
+}
+function buildSettingsCsv(){
+  const rows = state.types.map(tp => ['Durée d’incubation (jours)', '', tp, '', '', daysFor(tp)])
+    .concat(state.settings.tiers.slice().sort((a, b) => a.from - b.from).map(t => ['Catégorie de pondeuse', t.name, t.sp || 'Toutes', t.from, t.to ?? '', t.perWeek]));
+  return csvFile(['Réglage','Nom','Espèce','De (mois)','À (mois)','Valeur (jours ou œufs par semaine)'], rows);
+}
+/* Bilan : la section « Par race » reprend le calcul de l'écran (groupes inclus) */
+const _bc = buildCsv;
+buildCsv = function(){
+  const lines = _bc().split('\r\n'), i = lines.indexOf('Par race, 30 derniers jours');
+  if (i < 0) return lines.join('\r\n');
+  const j = lines.indexOf('', i), f = ui.filter || 'all', t = todayStr();
+  const set30 = new Set(Array.from({length:30}, (_, k) => addDays(t, -k))), ph = {}, fem = {};
+  state.eggs.filter(e => f === 'all' || e.type === f).forEach(e => { if (set30.has(e.date)){ const k = eggKey(e) || ''; ph[k] = (ph[k] || 0) + 1; } });
+  layersOf(f).forEach(h => { const k = (unitOf(h.breedId) || {}).id || ''; fem[k] = (fem[k] || 0) + 1; });
+  const rows = unitsAll(f).map(u => [u.name, u.species, ph[u.id] || 0, fem[u.id] || 0]).filter(r => r[2] || r[3])
+    .sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0], 'fr'));
+  if (ph[''] || fem['']) rows.push(['Sans race précisée', '', ph[''] || 0, fem[''] || 0]);
+  const block = [['Race ou groupe','Espèce','Œufs','Femelles actives'], ...rows].map(r => r.map(csvValue).join(';'));
+  lines.splice(i + 1, j - i - 1, ...block);
+  return lines.join('\r\n');
+};
+function getAllExports(){
+  return {
+    'animaux.csv': buildAnimalsCsv(), 'oeufs_pondus.csv': buildEggsCsv(), 'races.csv': buildBreedsCsv(), 'groupes.csv': buildGroupsCsv(),
+    'especes.csv': buildSpeciesCsv(), 'couveuse.csv': buildIncubCsv(), 'investissements.csv': buildInvestCsv(), 'ventes.csv': buildSalesCsv(),
+    'reglages.csv': buildSettingsCsv(), 'bilan.csv': buildCsv(), 'sauvegarde_complete.json': JSON.stringify(state, null, 2)
+  };
+}
+
+/* ---------- Fenêtre « Exports » : le menu manquant, avec le nombre de lignes de chaque fichier ---------- */
+const EXPORT_FILES = {'Animaux':'animaux.csv','Œufs pondus':'oeufs_pondus.csv','Races':'races.csv','Groupes d’œufs':'groupes.csv','Espèces':'especes.csv',
+  'Couveuse':'couveuse.csv','Investissements':'investissements.csv','Ventes':'ventes.csv','Réglages':'reglages.csv'};
+function exportCounts(){
+  return {'Animaux':state.hens.length, 'Œufs pondus':state.eggs.length, 'Races':state.breeds.length, 'Groupes d’œufs':state.groups.length,
+    'Espèces':state.types.length, 'Couveuse':state.incub.eggs.length, 'Investissements':state.invest.length,
+    'Ventes':state.hens.filter(h => h.status === 'vendu' && h.sale).length, 'Réglages':state.settings.tiers.length + state.types.length};
+}
+function sheetExport(){
+  const s = ui.sheet, c = exportCounts();
+  const files = Object.keys(EXPORT_FILES).map(k => `<li class="rowli"><button class="rowbtn" data-a="exportOne" data-export="${esc(k)}">
+    <div class="grow"><strong>${esc(k)}</strong><span class="sub">${pl(c[k], 'ligne')}</span></div><span class="chip">CSV</span></button></li>`).join('');
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Exports">
+    <h2>Exports</h2>
+    <p class="sub">Le bilan suit le filtre et la période affichés. Les autres fichiers contiennent toutes les données.</p>
+    <label style="margin-top:12px">Aperçu du bilan<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text)}</textarea></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
+    <div class="row"><button class="primary" data-a="shareCsv">Partager le bilan</button><button data-a="copyCsv">Copier</button></div>
+    <h2 class="grp" style="margin:22px 0 8px"><span>Autres fichiers</span></h2>
+    <ul class="list">${files}</ul>
+    <div class="row"><button class="primary" data-a="exportAll">Tout en un seul ZIP</button></div>
+    <div class="row"><button class="link" data-a="close">Fermer</button></div>
+  </div></div>`;
+}
+const exportMsg = (ok, err) => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = ok || ''; ui.sheet.error = err || ''; render(); } };
+const sentMsg = (r, what) => r === 'cancelled' ? '' : r === 'shared' ? 'Partagé.' : what + ' : téléchargement lancé. S’il n’apparaît pas, utilise Copier.';
+SETACT.shareCsv = function(){ const s = ui.sheet; deliverFile(s.name, s.text, 'text/csv').then(r => exportMsg(sentMsg(r, 'Bilan'))); };
+SETACT.exportOne = function(d){
+  const fn = EXPORT_FILES[d.export], files = getAllExports();
+  if (fn && files[fn] != null) deliverFile('poulailler-' + fn, files[fn], 'text/csv').then(r => exportMsg(sentMsg(r, d.export)));
+};
+SETACT.exportAll = function(){
+  downloadAllExports().then(r => exportMsg(sentMsg(r, 'ZIP complet'))).catch(e => exportMsg('', 'Erreur lors de la création du ZIP : ' + e.message));
+};
+/* Retirer une race nettoie aussi les groupes devenus vides */
+SETACT.delBreed = function(d){
+  if (state.hens.some(h => h.breedId === d.id) || state.eggs.some(e => e.breed === d.id)) return;
+  state.breeds = state.breeds.filter(b => b.id !== d.id); ui.sheet.error = ''; ui.sheet.msg = ''; cleanGroups(); save();
+};
 
 /* ---------- Démarrage ---------- */
 async function initRemote(){
