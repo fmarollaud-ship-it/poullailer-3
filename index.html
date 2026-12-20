@@ -2,8 +2,6 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <title>Poulailler</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -150,9 +148,80 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+  <div style="max-width:480px;margin:0 auto;padding:32px 20px;font:16px/1.5 system-ui;color:#1C2622">
+    <h2 style="margin:0 0 8px">🐔 Poulailler</h2>
+    <p>Chargement de l’application…</p>
+  </div>
+</div>
 
 <script>
+(async function poulaillerBoot(){
+  const appNode = document.getElementById('app');
+  const dependencyErrors = [];
+
+  function loadScript(url, check, timeoutMs = 7000){
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      let settled = false;
+      const finish = (ok, error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        script.onload = null;
+        script.onerror = null;
+        if (!ok) script.remove();
+        ok ? resolve(true) : reject(error || new Error('Chargement impossible : ' + url));
+      };
+      const timer = setTimeout(() => finish(false, new Error('Délai dépassé : ' + url)), timeoutMs);
+      script.src = url;
+      script.async = true;
+      script.onload = () => {
+        try {
+          if (check()) finish(true);
+          else finish(false, new Error('La bibliothèque ne fournit pas les fonctions attendues : ' + url));
+        } catch(e) { finish(false, e); }
+      };
+      script.onerror = () => finish(false, new Error('Le navigateur n’a pas pu charger : ' + url));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function loadFirst(urls, check){
+    let lastError = null;
+    for (const url of urls){
+      try { await loadScript(url, check); return true; }
+      catch(error){ lastError = error; dependencyErrors.push(error.message); }
+    }
+    if (lastError) return false;
+    return !!check();
+  }
+
+  // Lancer les deux téléchargements en parallèle : Supabase est indispensable,
+  // mais JSZip ne doit pas retarder l'ouverture des écrans.
+  const zipPromise = loadFirst([
+    'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'
+  ], () => typeof window.JSZip === 'function');
+  window.__poulaillerZipPromise = zipPromise;
+
+  // Supabase est indispensable à la connexion. Les deux CDN sont essayés l’un après l’autre.
+  const supabaseReady = await loadFirst([
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
+    'https://unpkg.com/@supabase/supabase-js@2'
+  ], () => !!(window.supabase && typeof window.supabase.createClient === 'function'));
+
+  if (!supabaseReady){
+    window.__poulaillerSupabaseError = 'La bibliothèque Supabase n’a pas pu être téléchargée. Vérifie la connexion Internet ou le blocage des CDN (jsDelivr / unpkg).';
+  }
+
+  // En cas d’erreur JavaScript avant le premier rendu, afficher une explication au lieu d’un écran blanc.
+  window.addEventListener('error', function(event){
+    if (appNode && (!appNode.innerHTML || appNode.innerHTML.includes('Chargement de l’application'))){
+      appNode.innerHTML = '<div style="padding:20px;font:16px/1.5 system-ui;color:#8b1e16"><h2>Erreur au démarrage</h2><p>' + String(event.message || 'Erreur JavaScript inconnue').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) + '</p><p>Ouvre la console du navigateur pour obtenir le détail.</p></div>';
+    }
+  });
+
 /* ---------- Stockage (Claude ou navigateur) ---------- */
 const KEY = 'poulailler:data';
 
@@ -1416,6 +1485,7 @@ function downloadExport(filename, content){
 }
 
 async function downloadAllExports(){
+  if (!window.JSZip && window.__poulaillerZipPromise) await window.__poulaillerZipPromise;
   if (!window.JSZip) throw new Error('La bibliothèque ZIP n’a pas pu être chargée. Vérifie ta connexion puis recharge la page.');
   const zip = new JSZip();
   Object.entries(getAllExports()).forEach(([name, content]) => zip.file(name, content));
@@ -1629,7 +1699,7 @@ async function initRemote(){
   ui.day = todayStr();
 
   if (!sb || !sb.auth){
-    auth.error = 'Le service Supabase ne s’est pas chargé. Vérifie ta connexion Internet et recharge la page.';
+    auth.error = window.__poulaillerSupabaseError || 'Le service Supabase ne s’est pas chargé. Vérifie ta connexion Internet et recharge la page.';
     ui.ready = true;
     ui.canSave = false;
     render();
@@ -1653,6 +1723,7 @@ async function initRemote(){
     render();
   }
 })();
+})(); // Fin du chargement asynchrone des dépendances et du démarrage de l’application.
 </script>
 </body>
 </html>
