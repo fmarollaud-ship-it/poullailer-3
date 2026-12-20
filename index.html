@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — catégories de ponte par race 2.4</title>
+<title>Poulailler — catégories de ponte par race 2.4.1</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -177,8 +177,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.4.0';
-  const APP_BUILD = '2026-12-20-breed-incubation';
+  const APP_VERSION = '2.4.1';
+  const APP_BUILD = '2026-12-20-breed-category-filter';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -341,7 +341,7 @@ let state = {
   invest:[]
 };
 let ui = {tab:'today', day:null, follow:true, sheet:null, ready:false, canSave:true, loadFailed:false, saveOk:true,
-          pop:false, top:false, filter:'all', range:'d14', theme:'auto', settingsError:'', settingsMsg:''};
+          pop:false, top:false, filter:'all', range:'d14', theme:'auto', settingsError:'', settingsMsg:'', lcFilter:null};
 
 /* Remet en forme des données enregistrées (y compris celles des versions précédentes) */
 function normalize(o){
@@ -1248,7 +1248,13 @@ function viewSettings(){
   }).join('');
 
   const sortedBreeds = state.breeds.slice().sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
-  const categoryCards = sortedBreeds.map(b => {
+  const defaultBreed = sortedBreeds.find(b => b.species === 'Poule') || sortedBreeds[0] || null;
+  const lcFilter = ui.lcFilter === 'all' ? 'all'
+    : (sortedBreeds.some(b => b.id === ui.lcFilter) ? ui.lcFilter : (defaultBreed ? defaultBreed.id : 'all'));
+  const shownBreeds = lcFilter === 'all' ? sortedBreeds : sortedBreeds.filter(b => b.id === lcFilter);
+  const filterOptionsHtml = `<option value="all" ${lcFilter === 'all' ? 'selected' : ''}>Sans filtre (toutes les races)</option>` +
+    sortedBreeds.map(b => `<option value="${esc(b.id)}" ${b.id === lcFilter ? 'selected' : ''}>${esc(b.name)} — ${esc(b.species)}</option>`).join('');
+  const categoryCards = shownBreeds.map(b => {
     const categories = state.layerCategories.filter(c => c.breedId === b.id).sort((x,y) => x.minAgeMonths-y.minAgeMonths);
     const categoryRows = categories.map(c => `
       <div class="setting-card">
@@ -1266,8 +1272,8 @@ function viewSettings(){
       ${categoryRows || '<p class="setting-small" style="margin-top:8px">Aucune catégorie définie pour cette race.</p>'}
     </div>`;
   }).join('');
-  const defaultBreed = sortedBreeds.find(b => b.species === 'Poule') || sortedBreeds[0] || null;
-  const breedOptionsHtml = sortedBreeds.map(b => `<option value="${esc(b.id)}" ${defaultBreed && b.id === defaultBreed.id ? 'selected' : ''}>${esc(b.name)} — ${esc(b.species)}</option>`).join('');
+  const selectedBreedId = lcFilter !== 'all' ? lcFilter : (defaultBreed ? defaultBreed.id : '');
+  const breedOptionsHtml = sortedBreeds.map(b => `<option value="${esc(b.id)}" ${b.id === selectedBreedId ? 'selected' : ''}>${esc(b.name)} — ${esc(b.species)}</option>`).join('');
 
   return `<h1>Paramètres</h1>
     <p class="sub" style="margin-top:6px">Personnalise les durées, les groupes d'œufs et les estimations de ponte.</p>
@@ -1298,6 +1304,8 @@ function viewSettings(){
     <section class="setting-section">
       <h2>Catégories de pondeuses par race</h2>
       <p class="setting-help">Chaque race possède ses propres tranches d'âge et son objectif d'œufs par semaine, quel que soit son groupe d'œufs. La catégorie d'une femelle est calculée selon sa race et sa date de naissance.</p>
+      ${sortedBreeds.length ? `<label>Filtrer par race<select id="lc-filter">${filterOptionsHtml}</select></label>
+      <p class="setting-small" style="margin-top:6px">${shownBreeds.length} race${shownBreeds.length > 1 ? 's' : ''} affichée${shownBreeds.length > 1 ? 's' : ''} sur ${sortedBreeds.length}</p>` : ''}
       ${categoryCards || '<p class="setting-small">Crée d’abord une race pour définir ses catégories de pondeuses.</p>'}
       <h3 style="font-size:16px;margin:16px 0 4px">Ajouter une catégorie à une race</h3>
       ${sortedBreeds.length ? `<label>Race<select id="lc-new-breed">${breedOptionsHtml}</select></label>` : '<p class="setting-small">Aucune race disponible. Ajoute d’abord une race.</p>'}
@@ -1811,6 +1819,7 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const target = ev.target;
+  if (target && target.id === 'lc-filter'){ ui.lcFilter = target.value; render(); return; }
   if (target && target.dataset && target.dataset.groupBreed){
     const breed = state.breeds.find(b => b.id === target.dataset.groupBreed);
     const group = state.eggGroups.find(g => g.id === target.value);
