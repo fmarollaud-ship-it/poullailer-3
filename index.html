@@ -281,9 +281,6 @@ function normalize(o){
   incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
   return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
 }
-    incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
-  return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
-}
   /* ---------- Utilitaires ---------- */
 const $app = document.getElementById('app');
 const pad = n => String(n).padStart(2,'0');
