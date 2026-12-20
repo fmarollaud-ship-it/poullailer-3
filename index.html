@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <title>Poulailler</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -159,42 +159,47 @@ const KEY = 'poulailler:data';
 const SUPABASE_URL = 'https://yavfhuhfexaokfapdiox.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_uz-Qsz8lzRoM7thbR57Eqw_xZccxfxC';
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const sb = window.supabase && typeof window.supabase.createClient === 'function'
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
 
 const store = {
   async load(){
-    const {data, error} = await sb
-      .from('poulailler')
-      .select('donnees')
-      .eq('id', 1)
-      .maybeSingle();
-
-    if(error) return {ok:false};
-    if(!data) return {ok:true, value:null};
-
-    return {
-      ok:true,
-      value: JSON.stringify(data.donnees)
-    };
+    if (!sb) return {ok:false, error:new Error('La bibliothèque Supabase ne s’est pas chargée.')};
+    try {
+      const {data, error} = await sb
+        .from('poulailler')
+        .select('donnees')
+        .eq('id', 1)
+        .maybeSingle();
+      if (error) return {ok:false, error};
+      if (!data) return {ok:true, value:null};
+      return {ok:true, value:JSON.stringify(data.donnees ?? null)};
+    } catch(error) {
+      return {ok:false, error};
+    }
   },
 
   async save(v){
+    if (!sb) return false;
     let donnees;
     try {
       donnees = JSON.parse(v);
     } catch(e) {
       return false;
     }
-
-    const {error} = await sb
-      .from('poulailler')
-      .upsert({
-        id:1,
-        donnees:donnees,
-        updated_at:new Date().toISOString()
-      });
-
-    return !error;
+    try {
+      const {error} = await sb
+        .from('poulailler')
+        .upsert({
+          id:1,
+          donnees,
+          updated_at:new Date().toISOString()
+        });
+      return !error;
+    } catch(e) {
+      return false;
+    }
   }
 };
 /* ---------- Constantes et état ---------- */
@@ -260,7 +265,7 @@ function normalize(o){
   const eggs = (Array.isArray(o.eggs) ? o.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date)).map(e => {
     let breed = e.breed || null;
     if (!breed && e.hen){ const h = hens.find(x => x.id === e.hen); breed = h ? h.breedId : null; }
-    if (breed && !breeds.some(b => b.id === breed)) breed = null;
+    if (breed && !breeds.some(b => b.id === breed && b.species === (e.type || 'Poule'))) breed = null;
     return {id:e.id, date:e.date, type:e.type || 'Poule', breed};
   });
   hens.forEach(h => { if (!types.includes(h.species)) types.push(h.species); });
@@ -269,11 +274,14 @@ function normalize(o){
   const ic = o.incub || {};
   const incub = {start: /^\d{4}-\d{2}-\d{2}$/.test(ic.start || '') ? ic.start : '',
     eggs: (Array.isArray(ic.eggs) ? ic.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.added))
-      .map(e => ({id:e.id, type:e.type || 'Poule', breed: breeds.some(b => b.id === e.breed) ? e.breed : null, added:e.added,
+      .map(e => ({id:e.id, type:e.type || 'Poule', breed: breeds.some(b => b.id === e.breed && b.species === (e.type || 'Poule')) ? e.breed : null, added:e.added,
         fate: ['cours','clair','mort'].includes(e.fate) ? e.fate : 'cours', note:e.note || ''}))};
   const invest = (Array.isArray(o.invest) ? o.invest : []).filter(i => i && i.id)
     .map(i => ({id:i.id, date:i.date || '', label:String(i.label || ''), amount:Number(i.amount) || 0}));
   incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
+  return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
+}
+    incub.eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
   return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, hens, eggs, incub, invest};
 }
   /* ---------- Utilitaires ---------- */
@@ -319,11 +327,18 @@ function ageOf(birth){
 
 let chain = Promise.resolve();
 function save(){
-  if (!ui.canSave) return;
-  chain = chain.then(async () => {
-    const ok = await store.save(JSON.stringify(state));
-    if (ok !== ui.saveOk){ ui.saveOk = ok; render(); }
+  if (!ui.canSave) return chain;
+  const snapshot = JSON.stringify(state);
+  chain = chain.catch(() => false).then(async () => {
+    let ok = false;
+    try { ok = await store.save(snapshot); } catch(e) { ok = false; }
+    if (ok !== ui.saveOk){
+      ui.saveOk = ok;
+      if (ui.ready) render();
+    }
+    return ok;
   });
+  return chain;
 }
 
 /* ---------- Vue : Aujourd'hui ---------- */
@@ -468,7 +483,7 @@ function viewStats(){
   if (ui.filter !== 'all' && !state.types.includes(ui.filter)) ui.filter = 'all';
   const f = ui.filter, t = todayStr();
   if (!state.eggs.length){
-    return `<h1>Bilan</h1><div class="empty" style="margin-top:16px">Le bilan apparaît dès le premier œuf enregistré.</div>${moneyBlock()}${backupBtn()}`;
+    return `<h1>Bilan</h1><div class="empty" style="margin-top:16px">Le bilan des pontes apparaîtra dès le premier œuf enregistré. Tu peux néanmoins exporter tes animaux, races, espèces, investissements et données de couveuse.</div>${moneyBlock()}<div class="row"><button class="primary" data-a="exportCsv">Exporter les données</button></div>${backupBtn()}`;
   }
   const eggs = f === 'all' ? state.eggs : state.eggs.filter(e => e.type === f);
   const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
@@ -546,7 +561,7 @@ function viewStats(){
     <div><b>${rate}</b><span>ponte sur 7 jours</span></div>
   </div>
   <h2>Pontes</h2>
-  <div class="segctl">${rng}</div>
+    <div class="segctl">${rng}</div>
   ${chart}
   ${perBreed}${journal}
   ${moneyBlock()}<div class="row"><button class="primary" data-a="exportCsv">Exporter le bilan (CSV)</button></div>
@@ -565,7 +580,8 @@ function buildCsv(){
   const cols = f === 'all' ? (state.types || []) : [f];
 
   const q = v => {
-    const x = String(v ?? '');
+    let x = String(v ?? '');
+    if (typeof v === "string" && /^[\s]*[=+@-]/.test(x)) x = "\'" + x;
     return /[;"\n\r]/.test(x)
       ? '"' + x.replace(/"/g,'""') + '"'
       : x;
@@ -731,14 +747,15 @@ function buildCsv(){
   return '\ufeff' + out.join('\r\n');
 }
 
-  
+
 /* ---------- EXPORT COMPLET CSV ---------- */
 
 function csvValue(v){
   if(v === null || v === undefined) v = '';
   if(typeof v === 'boolean') v = v ? 'Oui' : 'Non';
 
-  const s = String(v);
+  let s = String(v);
+  if (typeof v === "string" && /^[\s]*[=+@-]/.test(s)) s = "\'" + s;
   return /[;"\n\r]/.test(s)
     ? '"' + s.replace(/"/g,'""') + '"'
     : s;
@@ -752,193 +769,6 @@ function csvFile(headers, rows){
 
   return '\ufeff' + lines.join('\r\n');
 }
-
-function buildAnimalsCsv(){
-  const rows = state.hens.map(h => [
-    h.id,
-    h.name,
-    h.species,
-    breedName(h.breedId),
-    ROLES[h.role] || h.role,
-    stLabel(h),
-    h.birth,
-    ageOf(h.birth),
-    h.ring,
-    h.purpose === 'ornement' ? 'Ornementation' : 'Élevage',
-    h.sale?.date || '',
-    h.sale?.price ?? '',
-    h.note
-  ]);
-
-  return csvFile([
-    'ID','Nom','Espèce','Race','Sexe',
-    'Statut','Naissance','Âge','Bague',
-    'Destination','Date vente','Prix vente (€)','Notes'
-  ], rows);
-}
-
-function buildEggsCsv(){
-  const rows = state.eggs.map(e => [
-    e.id,
-    e.date,
-    e.type,
-    breedName(e.breed)
-  ]);
-
-  return csvFile([
-    'ID','Date','Espèce','Race'
-  ], rows);
-}
-
-function buildBreedsCsv(){
-  const rows = state.breeds.map(b => [
-    b.id,
-    b.name,
-    b.species,
-    state.hens.filter(h => h.breedId === b.id).length,
-    state.eggs.filter(e => e.breed === b.id).length
-  ]);
-
-  return csvFile([
-    'ID','Race','Espèce','Nombre animaux','Nombre œufs'
-  ], rows);
-}
-
-function buildSpeciesCsv(){
-  const rows = state.types.map(tp => [
-    tp,
-    state.hens.filter(h => h.species === tp).length,
-    state.eggs.filter(e => e.type === tp).length,
-    state.breeds.filter(b => b.species === tp).length
-  ]);
-
-  return csvFile([
-    'Espèce','Nombre animaux','Nombre œufs','Nombre races'
-  ], rows);
-}
-
-function buildIncubCsv(){
-  const rows = state.incub.eggs.map(e => [
-    e.id,
-    e.type,
-    breedName(e.breed),
-    e.added,
-    daysFor(e.type),
-    addDays(e.added,daysFor(e.type)),
-    e.fate,
-    e.note
-  ]);
-
-  return csvFile([
-    'ID','Espèce','Race','Date mise en couveuse',
-    'Durée incubation (jours)','Éclosion prévue',
-    'État','Notes'
-  ], rows);
-}
-
-function buildInvestCsv(){
-  const rows = state.invest.map(i => [
-    i.id,
-    i.date,
-    i.label,
-    i.amount
-  ]);
-
-  return csvFile([
-    'ID','Date','Libellé','Montant (€)'
-  ], rows);
-}
-
-function buildSalesCsv(){
-  const rows = state.hens
-    .filter(h => h.status === 'vendu' && h.sale)
-    .map(h => [
-      h.id,
-      h.name,
-      h.species,
-      breedName(h.breedId),
-      h.sale.date,
-      h.sale.price
-    ]);
-
-  return csvFile([
-    'ID animal','Nom','Espèce','Race',
-    'Date vente','Prix vente (€)'
-  ], rows);
-}
-
-/* ---------- Liste des exports ---------- */
-
-function getAllExports(){
-  return {
-    'animaux.csv': buildAnimalsCsv(),
-    'oeufs_pondus.csv': buildEggsCsv(),
-    'races.csv': buildBreedsCsv(),
-    'especes.csv': buildSpeciesCsv(),
-    'couveuse.csv': buildIncubCsv(),
-    'investissements.csv': buildInvestCsv(),
-    'ventes.csv': buildSalesCsv(),
-    'bilan.csv': buildCsv(),
-    'sauvegarde_complete.json':
-      JSON.stringify(state,null,2)
-  };
-}
-
-/* ---------- Téléchargement CSV ---------- */
-
-function downloadExport(filename, content){
-  const blob = new Blob(
-    [content],
-    {type:'text/csv;charset=utf-8'}
-  );
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-
-  a.href = url;
-  a.download = filename;
-
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url),4000);
-}
-
-/* ---------- Export ZIP complet ---------- */
-
-async function downloadAllExports(){
-  if(!window.JSZip){
-    alert('La bibliothèque ZIP n’a pas pu être chargée.');
-    return;
-  }
-
-  const zip = new JSZip();
-  const files = getAllExports();
-
-  Object.entries(files).forEach(([name,content]) => {
-    zip.file(name,content);
-  });
-
-  const blob = await zip.generateAsync({
-    type:'blob',
-    compression:'DEFLATE',
-    compressionOptions:{level:6}
-  });
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-
-  a.href = url;
-  a.download = `poulailler-export-complet-${todayStr()}.zip`;
-
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url),5000);
-}
-
 
 const backupBtn = () => `<div class="row"><button data-a="theme">Thème</button><button data-a="backup">Sauvegarde</button></div>`;
 
@@ -1008,9 +838,10 @@ function sheetSpecies(){
   const s = ui.sheet;
   const rows = state.types.map(tp => {
     const na = state.hens.filter(h => h.species === tp).length, ne = state.eggs.filter(e => e.type === tp).length;
-    const unused = !na && !ne && state.types.length > 1 && !state.breeds.some(b => b.species === tp);
+    const ni = state.incub.eggs.filter(e => e.type === tp).length;
+    const unused = !na && !ne && !ni && state.types.length > 1 && !state.breeds.some(b => b.species === tp);
     return `<li><span class="dot" style="background:${colorOf(tp)}"></span>
-      <div class="grow"><strong>${esc(tp)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
+          <div class="grow"><strong>${esc(tp)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
       ${unused ? `<button data-a="delSpecies" data-type="${esc(tp)}">Retirer</button>` : ''}</li>`;
   }).join('');
   return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Espèces">
@@ -1020,18 +851,6 @@ function sheetSpecies(){
     <label>Nouvelle espèce<input id="f-spec" placeholder="ex. Oie, Caille…" autocomplete="off" autocapitalize="sentences"></label>
     ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
     <div class="row"><button class="primary" data-a="addSpecies">Ajouter l’espèce</button></div>
-    <div class="row"><button class="link" data-a="close">Fermer</button></div>
-  </div></div>`;
-}
-
-function sheetExport(){
-  const s = ui.sheet;
-  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Export CSV">
-    <h2>Exporter le bilan</h2>
-    <p class="sub">Fichier CSV pour Excel, Numbers ou Google Sheets. Il suit le filtre et la période affichés dans le Bilan.</p>
-    <label style="margin-top:12px">Aperçu<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text)}</textarea></label>
-    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
-    <div class="row"><button class="primary" data-a="shareCsv">Partager ou enregistrer</button><button data-a="copyCsv">Copier</button></div>
     <div class="row"><button class="link" data-a="close">Fermer</button></div>
   </div></div>`;
 }
@@ -1103,7 +922,7 @@ function sheetIegg(){
       <label>Mis en couveuse le<input id="i-date" type="date" value="${esc(e ? e.added : todayStr())}"></label>
     </div>
     <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveIegg">Enregistrer</button></div>
-    ${e ? `<div class="row"><button data-a="hatch">Éclos : passer aux poussins</button></div><div class="row"><button class="link danger" data-a="delIegg">Supprimer</button></div>` : ''}
+    ${e ? (e.fate === 'cours' ? `<div class="row"><button data-a="hatch">Éclos : passer aux poussins</button></div>` : '') + `<div class="row"><button class="link danger" data-a="delIegg">Supprimer</button></div>` : ''}
   </div></div>`;
 }
 
@@ -1302,7 +1121,7 @@ function act(a, d, el, ev){
       ui.sheet = null; save(); break;
     }
     case 'delHen': ui.sheet.confirmDel = true; break;
-    case 'delHenOk': {
+          case 'delHenOk': {
       const id = ui.sheet.id;
       state.hens = state.hens.filter(h => h.id !== id);
       ui.sheet = null; save(); break;
@@ -1340,7 +1159,7 @@ function act(a, d, el, ev){
     }
     case 'delSpecies': {
       const tp = d.type;
-      const used = state.hens.some(h => h.species === tp) || state.eggs.some(e => e.type === tp);
+      const used = state.hens.some(h => h.species === tp) || state.eggs.some(e => e.type === tp) || state.incub.eggs.some(e => e.type === tp) || state.breeds.some(b => b.species === tp);
       if (!used && state.types.length > 1){
         state.types = state.types.filter(x => x !== tp);
         if (state.lastType === tp) state.lastType = state.types[0];
@@ -1448,7 +1267,7 @@ case 'exportAll': {
     }
     case 'delIegg': state.incub.eggs = state.incub.eggs.filter(x => x.id !== ui.sheet.id); ui.sheet = null; save(); break;
     case 'hatch': {
-      const e = state.incub.eggs.find(x => x.id === ui.sheet.id); if (!e) break;
+      const e = state.incub.eggs.find(x => x.id === ui.sheet.id); if (!e || e.fate !== 'cours') break;
       const id = uid();
       state.hens.push({id, name:'Poussin ' + (state.hens.filter(h => h.role === 'j').length + 1), species:e.type, role:'j', status:'vivant',
         breedId:e.breed, birth:todayStr(), ring:'', note:'', sale:null});
@@ -1558,123 +1377,230 @@ try {
   document.head.appendChild(l);
 } catch(e){}
   /* =====================================================================
-   POULAILLER — correctif des exports (1 seul bloc, aucun autre changement)
-   À COLLER juste avant le commentaire « Démarrage » (le dernier, avant initRemote), donc après le bloc Réglages.
-   Les fonctions redéclarées ici remplacent celles du dessus (la dernière déclaration gagne).
+   EXPORTS COMPLETS — version compatible avec le modèle de données actuel
+   Les groupes d'œufs et les catégories personnalisées ne sont pas encore
+   présents dans state / normalize / les formulaires : ils ne sont donc pas
+   annoncés ni exportés artificiellement.
    ===================================================================== */
 
-/* ---------- Envoi du fichier : feuille de partage du téléphone, sinon téléchargement ---------- */
-async function deliverFile(name, content, mime){
-  const blob = content instanceof Blob ? content : new Blob([content], {type: mime});
-  let file = null;
-  try { file = new File([blob], name, {type: mime}); } catch(e){}
-  if (file && navigator.canShare && navigator.canShare({files:[file]})){
-    try { await navigator.share({files:[file], title:name}); return 'shared'; }
-    catch(e){ if (e && e.name === 'AbortError') return 'cancelled'; }
-  }
+function triggerDownload(name, content, mime){
+  const blob = content instanceof Blob ? content : new Blob([content], {type:mime});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return 'downloaded';
 }
-function downloadExport(name, content){ return deliverFile(name, content, 'text/csv'); }
-async function downloadAllExports(){
-  if (!window.JSZip) throw new Error('la bibliothèque ZIP n’est pas chargée');
-  const zip = new JSZip();
-  Object.entries(getAllExports()).forEach(([n, c]) => zip.file(n, c));
-  const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE', compressionOptions:{level:6}});
-  return deliverFile(`poulailler-export-complet-${todayStr()}.zip`, blob, 'application/zip');
+
+async function deliverFile(name, content, mime){
+  const blob = content instanceof Blob ? content : new Blob([content], {type:mime});
+  let file = null;
+  try { if (typeof File !== 'undefined') file = new File([blob], name, {type:mime}); } catch(e) {}
+  if (file && typeof navigator.share === 'function' && typeof navigator.canShare === 'function'){
+        try {
+      if (navigator.canShare({files:[file]})){
+        await navigator.share({files:[file], title:name});
+        return 'shared';
+      }
+    } catch(e){
+      if (e && e.name === 'AbortError') return 'cancelled';
+      // Si le partage n'est pas disponible, on retombe sur le téléchargement.
+    }
+  }
+  return triggerDownload(name, blob, mime);
 }
 
-/* ---------- Fichiers qui tiennent compte des groupes d'œufs et des catégories ---------- */
+function downloadExport(filename, content){
+  return deliverFile(filename, content, 'text/csv;charset=utf-8');
+}
+
+async function downloadAllExports(){
+  if (!window.JSZip) throw new Error('La bibliothèque ZIP n’a pas pu être chargée. Vérifie ta connexion puis recharge la page.');
+  const zip = new JSZip();
+  Object.entries(getAllExports()).forEach(([name, content]) => zip.file(name, content));
+  const blob = await zip.generateAsync({
+    type:'blob',
+    compression:'DEFLATE',
+    compressionOptions:{level:6}
+  });
+  // Après la génération asynchrone du ZIP, l'autorisation de partage du clic
+  // peut avoir expiré : on déclenche directement un téléchargement.
+  return triggerDownload(`poulailler-export-complet-${todayStr()}.zip`, blob, 'application/zip');
+}
+
 function buildAnimalsCsv(){
-  const rows = state.hens.map(h => [h.id, h.name, h.species, breedName(h.breedId), ROLES[h.role] || h.role, stLabel(h), h.birth, ageOf(h.birth),
-    catOf(h), h.ring, h.purpose === 'ornement' ? 'Ornementation' : 'Élevage', h.sale?.date || '', h.sale?.price ?? '', h.note]);
-  return csvFile(['ID','Nom','Espèce','Race','Sexe','Statut','Naissance','Âge','Catégorie de pondeuse','Bague','Destination','Date vente','Prix vente (€)','Notes'], rows);
+  const rows = state.hens.map(h => [
+    h.id, h.name, h.species, breedName(h.breedId), ROLES[h.role] || h.role,
+    stLabel(h), h.birth, ageOf(h.birth), h.ring,
+    h.purpose === 'ornement' ? 'Ornementation' : 'Élevage',
+    h.sale?.date || '', h.sale?.price ?? '', h.note
+  ]);
+  return csvFile([
+    'ID','Nom','Espèce','Race','Sexe','Statut','Naissance','Âge','Bague',
+    'Destination','Date vente','Prix vente (€)','Notes'
+  ], rows);
 }
+
 function buildEggsCsv(){
-  const rows = state.eggs.map(e => { const g = grpOf(eggKey(e)); return [e.id, e.date, e.type, breedName(e.breed), g ? g.name : '']; });
-  return csvFile(['ID','Date','Espèce','Race','Groupe d’œufs'], rows);
+  const rows = state.eggs.map(e => [e.id, e.date, e.type, breedName(e.breed)]);
+  return csvFile(['ID','Date','Espèce','Race'], rows);
 }
+
 function buildBreedsCsv(){
-  const rows = state.breeds.map(b => [b.id, b.name, b.species, (grpOf(b.groupId) || {}).name || '',
-    state.hens.filter(h => h.breedId === b.id).length, state.eggs.filter(e => e.breed === b.id).length]);
-  return csvFile(['ID','Race','Espèce','Groupe d’œufs','Nombre animaux','Nombre œufs saisis par race'], rows);
+  const rows = state.breeds.map(b => [
+    b.id, b.name, b.species,
+    state.hens.filter(h => h.breedId === b.id).length,
+    state.eggs.filter(e => e.breed === b.id).length
+  ]);
+  return csvFile(['ID','Race','Espèce','Nombre animaux','Nombre œufs pondus associés'], rows);
 }
-function buildGroupsCsv(){
-  const rows = state.groups.map(g => { const bs = state.breeds.filter(b => b.groupId === g.id);
-    return [g.id, g.name, g.species, bs.map(b => b.name).join(' + '), state.hens.filter(h => bs.some(b => b.id === h.breedId)).length, state.eggs.filter(e => eggKey(e) === g.id).length]; });
-  return csvFile(['ID','Groupe d’œufs','Espèce','Races','Nombre animaux','Nombre œufs'], rows);
+
+function buildSpeciesCsv(){
+  const rows = state.types.map(tp => [
+    tp,
+    state.hens.filter(h => h.species === tp).length,
+    state.eggs.filter(e => e.type === tp).length,
+    state.breeds.filter(b => b.species === tp).length,
+    state.incub.eggs.filter(e => e.type === tp).length
+  ]);
+  return csvFile(['Espèce','Nombre animaux','Nombre œufs pondus','Nombre races','Nombre œufs en couveuse'], rows);
 }
-function buildSettingsCsv(){
-  const rows = state.types.map(tp => ['Durée d’incubation (jours)', '', tp, '', '', daysFor(tp)])
-    .concat(state.settings.tiers.slice().sort((a, b) => a.from - b.from).map(t => ['Catégorie de pondeuse', t.name, t.sp || 'Toutes', t.from, t.to ?? '', t.perWeek]));
-  return csvFile(['Réglage','Nom','Espèce','De (mois)','À (mois)','Valeur (jours ou œufs par semaine)'], rows);
+
+function buildIncubCsv(){
+  const rows = state.incub.eggs.map(e => [
+    e.id, e.type, breedName(e.breed), e.added,
+    daysFor(e.type), addDays(e.added, daysFor(e.type)), e.fate, e.note
+  ]);
+  return csvFile([
+    'ID','Espèce','Race','Date mise en couveuse','Durée incubation (jours)',
+    'Éclosion prévue','État','Notes'
+  ], rows);
 }
-/* Bilan : la section « Par race » reprend le calcul de l'écran (groupes inclus) */
-const _bc = buildCsv;
-buildCsv = function(){
-  const lines = _bc().split('\r\n'), i = lines.indexOf('Par race, 30 derniers jours');
-  if (i < 0) return lines.join('\r\n');
-  const j = lines.indexOf('', i), f = ui.filter || 'all', t = todayStr();
-  const set30 = new Set(Array.from({length:30}, (_, k) => addDays(t, -k))), ph = {}, fem = {};
-  state.eggs.filter(e => f === 'all' || e.type === f).forEach(e => { if (set30.has(e.date)){ const k = eggKey(e) || ''; ph[k] = (ph[k] || 0) + 1; } });
-  layersOf(f).forEach(h => { const k = (unitOf(h.breedId) || {}).id || ''; fem[k] = (fem[k] || 0) + 1; });
-  const rows = unitsAll(f).map(u => [u.name, u.species, ph[u.id] || 0, fem[u.id] || 0]).filter(r => r[2] || r[3])
-    .sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0], 'fr'));
-  if (ph[''] || fem['']) rows.push(['Sans race précisée', '', ph[''] || 0, fem[''] || 0]);
-  const block = [['Race ou groupe','Espèce','Œufs','Femelles actives'], ...rows].map(r => r.map(csvValue).join(';'));
-  lines.splice(i + 1, j - i - 1, ...block);
-  return lines.join('\r\n');
-};
+
+function buildInvestCsv(){
+  const rows = state.invest.map(i => [i.id, i.date, i.label, i.amount]);
+  return csvFile(['ID','Date','Libellé','Montant (€)'], rows);
+}
+
+function buildSalesCsv(){
+  const rows = state.hens.filter(h => h.status === 'vendu' && h.sale).map(h => [
+    h.id, h.name, h.species, breedName(h.breedId), h.sale.date, h.sale.price
+  ]);
+  return csvFile(['ID animal','Nom','Espèce','Race','Date vente','Prix vente (€)'], rows);
+}
+
 function getAllExports(){
   return {
-    'animaux.csv': buildAnimalsCsv(), 'oeufs_pondus.csv': buildEggsCsv(), 'races.csv': buildBreedsCsv(), 'groupes.csv': buildGroupsCsv(),
-    'especes.csv': buildSpeciesCsv(), 'couveuse.csv': buildIncubCsv(), 'investissements.csv': buildInvestCsv(), 'ventes.csv': buildSalesCsv(),
-    'reglages.csv': buildSettingsCsv(), 'bilan.csv': buildCsv(), 'sauvegarde_complete.json': JSON.stringify(state, null, 2)
+    'animaux.csv':buildAnimalsCsv(),
+    'oeufs_pondus.csv':buildEggsCsv(),
+    'races.csv':buildBreedsCsv(),
+    'especes.csv':buildSpeciesCsv(),
+    'couveuse.csv':buildIncubCsv(),
+    'investissements.csv':buildInvestCsv(),
+    'ventes.csv':buildSalesCsv(),
+    'bilan.csv':buildCsv(),
+    'sauvegarde_complete.json':JSON.stringify(state, null, 2)
   };
 }
 
-/* ---------- Fenêtre « Exports » : le menu manquant, avec le nombre de lignes de chaque fichier ---------- */
-const EXPORT_FILES = {'Animaux':'animaux.csv','Œufs pondus':'oeufs_pondus.csv','Races':'races.csv','Groupes d’œufs':'groupes.csv','Espèces':'especes.csv',
-  'Couveuse':'couveuse.csv','Investissements':'investissements.csv','Ventes':'ventes.csv','Réglages':'reglages.csv'};
-function exportCounts(){
-  return {'Animaux':state.hens.length, 'Œufs pondus':state.eggs.length, 'Races':state.breeds.length, 'Groupes d’œufs':state.groups.length,
-    'Espèces':state.types.length, 'Couveuse':state.incub.eggs.length, 'Investissements':state.invest.length,
-    'Ventes':state.hens.filter(h => h.status === 'vendu' && h.sale).length, 'Réglages':state.settings.tiers.length + state.types.length};
+const EXPORT_FILES = {
+  'Animaux':'animaux.csv',
+  'Œufs pondus':'oeufs_pondus.csv',
+  'Races':'races.csv',
+  'Espèces':'especes.csv',
+  'Couveuse':'couveuse.csv',
+  'Investissements':'investissements.csv',
+  'Ventes':'ventes.csv',
+  'Bilan':'bilan.csv',
+  'Sauvegarde JSON':'sauvegarde_complete.json'
+};
+
+function exportCount(label){
+  switch(label){
+    case 'Animaux': return state.hens.length;
+    case 'Œufs pondus': return state.eggs.length;
+    case 'Races': return state.breeds.length;
+    case 'Espèces': return state.types.length;
+    case 'Couveuse': return state.incub.eggs.length;
+    case 'Investissements': return state.invest.length;
+    case 'Ventes': return state.hens.filter(h => h.status === 'vendu' && h.sale).length;
+    case 'Bilan': return state.eggs.length;
+    case 'Sauvegarde JSON': return 1;
+    default: return 0;
+  }
 }
+
 function sheetExport(){
-  const s = ui.sheet, c = exportCounts();
-  const files = Object.keys(EXPORT_FILES).map(k => `<li class="rowli"><button class="rowbtn" data-a="exportOne" data-export="${esc(k)}">
-    <div class="grow"><strong>${esc(k)}</strong><span class="sub">${pl(c[k], 'ligne')}</span></div><span class="chip">CSV</span></button></li>`).join('');
+  const s = ui.sheet;
+  const rows = Object.entries(EXPORT_FILES).map(([label, filename]) => {
+    const isJson = filename.endsWith('.json');
+    const count = exportCount(label);
+    return `<li class="rowli"><button class="rowbtn" data-a="exportOne" data-export="${esc(label)}">
+      <div class="grow"><strong>${esc(label)}</strong><span class="sub">${isJson ? 'Sauvegarde complète' : pl(count, 'enregistrement')}</span></div>
+      <span class="chip">${isJson ? 'JSON' : 'CSV'}</span></button></li>`;
+  }).join('');
   return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Exports">
-    <h2>Exports</h2>
-    <p class="sub">Le bilan suit le filtre et la période affichés. Les autres fichiers contiennent toutes les données.</p>
-    <label style="margin-top:12px">Aperçu du bilan<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text)}</textarea></label>
+    <h2>Exports et sauvegarde</h2>
+    <p class="sub">Le bilan respecte le filtre et la période choisis. Les autres fichiers reprennent toutes les données enregistrées. Le ZIP contient également une sauvegarde JSON complète.</p>
+    <label style="margin-top:12px">Aperçu du bilan<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text || buildCsv())}</textarea></label>
     ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
-    <div class="row"><button class="primary" data-a="shareCsv">Partager le bilan</button><button data-a="copyCsv">Copier</button></div>
-    <h2 class="grp" style="margin:22px 0 8px"><span>Autres fichiers</span></h2>
-    <ul class="list">${files}</ul>
-    <div class="row"><button class="primary" data-a="exportAll">Tout en un seul ZIP</button></div>
+    <div class="row"><button class="primary" data-a="shareCsv">Partager le bilan</button><button data-a="copyCsv">Copier le bilan</button></div>
+    <h2 class="grp" style="margin:22px 0 8px"><span>Fichiers individuels</span></h2>
+    <ul class="list">${rows}</ul>
+    <div class="row"><button class="primary" data-a="exportAll">Télécharger tous les fichiers (ZIP)</button></div>
     <div class="row"><button class="link" data-a="close">Fermer</button></div>
   </div></div>`;
 }
-const exportMsg = (ok, err) => { if (ui.sheet && ui.sheet.type === 'export'){ ui.sheet.msg = ok || ''; ui.sheet.error = err || ''; render(); } };
-const sentMsg = (r, what) => r === 'cancelled' ? '' : r === 'shared' ? 'Partagé.' : what + ' : téléchargement lancé. S’il n’apparaît pas, utilise Copier.';
-SETACT.shareCsv = function(){ const s = ui.sheet; deliverFile(s.name, s.text, 'text/csv').then(r => exportMsg(sentMsg(r, 'Bilan'))); };
-SETACT.exportOne = function(d){
-  const fn = EXPORT_FILES[d.export], files = getAllExports();
-  if (fn && files[fn] != null) deliverFile('poulailler-' + fn, files[fn], 'text/csv').then(r => exportMsg(sentMsg(r, d.export)));
-};
-SETACT.exportAll = function(){
-  downloadAllExports().then(r => exportMsg(sentMsg(r, 'ZIP complet'))).catch(e => exportMsg('', 'Erreur lors de la création du ZIP : ' + e.message));
-};
-/* Retirer une race nettoie aussi les groupes devenus vides */
-SETACT.delBreed = function(d){
-  if (state.hens.some(h => h.breedId === d.id) || state.eggs.some(e => e.breed === d.id)) return;
-  state.breeds = state.breeds.filter(b => b.id !== d.id); ui.sheet.error = ''; ui.sheet.msg = ''; cleanGroups(); save();
+
+function exportMsg(message, error){
+  if (ui.sheet && ui.sheet.type === 'export'){
+    ui.sheet.msg = message || '';
+    ui.sheet.error = error || '';
+    render();
+  }
+}
+
+function exportResultMessage(result, label){
+  if (result === 'cancelled') return 'Partage annulé. Aucun fichier n’a été envoyé.';
+  if (result === 'shared') return `${label} partagé.`;
+  return `${label} : téléchargement lancé.`;
+}
+
+// Le gestionnaire d'actions principal reste responsable des autres écrans.
+// On intercepte uniquement les trois actions d'export affichées dans la fenêtre.
+const previousAct = act;
+act = function(action, data, element, event){
+  if (action === 'shareCsv'){
+    const s = ui.sheet;
+    if (!s || s.type !== 'export') return;
+    deliverFile(s.name || `poulailler-bilan-${todayStr()}.csv`, s.text || buildCsv(), 'text/csv;charset=utf-8')
+      .then(result => exportMsg(exportResultMessage(result, 'Bilan')))
+      .catch(error => exportMsg('', `Erreur de partage : ${error.message}`));
+    return;
+  }
+  if (action === 'exportOne'){
+    const filename = EXPORT_FILES[data.export];
+    if (!filename) return;
+    const files = getAllExports();
+    const content = files[filename];
+    if (content == null) return;
+    const mime = filename.endsWith('.json') ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8';
+    deliverFile(`poulailler-${filename}`, content, mime)
+      .then(result => exportMsg(exportResultMessage(result, data.export)))
+      .catch(error => exportMsg('', `Erreur d’export : ${error.message}`));
+    return;
+  }
+  if (action === 'exportAll'){
+    downloadAllExports()
+      .then(() => exportMsg('ZIP complet : téléchargement lancé.'))
+      .catch(error => exportMsg('', `Erreur lors de la création du ZIP : ${error.message}`));
+    return;
+  }
+  return previousAct(action, data, element, event);
 };
 
 /* ---------- Démarrage ---------- */
@@ -1705,18 +1631,28 @@ async function initRemote(){
   try { applyTheme(localStorage.getItem('poulailler:theme') || 'auto'); } catch(e){}
   ui.day = todayStr();
 
-  const {data, error} = await sb.auth.getSession();
-
-  if (error){
-    auth.error = 'Impossible de vérifier la connexion.';
-  } else {
-    auth.session = data.session;
+  if (!sb || !sb.auth){
+    auth.error = 'Le service Supabase ne s’est pas chargé. Vérifie ta connexion Internet et recharge la page.';
+    ui.ready = true;
+    ui.canSave = false;
+    render();
+    return;
   }
 
-  if (auth.session){
-    await initRemote();
-  } else {
+  try {
+    const {data, error} = await sb.auth.getSession();
+    if (error) throw error;
+    auth.session = data?.session || null;
+    if (auth.session) {
+      await initRemote();
+    } else {
+      ui.ready = true;
+      render();
+    }
+  } catch(error) {
+    auth.error = 'Impossible de joindre le service de connexion : ' + (error?.message || String(error));
     ui.ready = true;
+    ui.canSave = false;
     render();
   }
 })();
