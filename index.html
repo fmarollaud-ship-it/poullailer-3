@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — gestion des œufs d’ornement 2.5.1</title>
+<title>Poulailler — gestion des œufs d’ornement 2.5.2</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -67,6 +67,7 @@ button.round{width:48px;padding:0;font:600 26px/1 var(--round);border-radius:50%
 .pop{animation:pop .22s ease-out}
 @keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
 .note{text-align:center;min-height:24px;color:var(--muted)}
+.expected-note{text-align:center;color:var(--muted);font-size:14px;margin:-2px 0 8px}
 .back{display:block;margin:8px auto 0}
 
 /* Pastilles de type d'œuf et filtres */
@@ -177,8 +178,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.5.1';
-  const APP_BUILD = '2026-12-23-regression-fixes';
+  const APP_VERSION = '2.5.2';
+  const APP_BUILD = '2026-12-23-daily-egg-expectation';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -616,6 +617,11 @@ function save(){
 /* ---------- Vue : Aujourd'hui ---------- */
 function viewToday(){
   const t = todayStr(), day = ui.day, tl = tally(), n = tl[day] || 0;
+  // Estimation moyenne quotidienne, calculée depuis les catégories d'âge des seules femelles d'élevage en ponte.
+  const expectedPerDay = layingExpectation().expected / 7;
+  const expectedPerDayRounded = Math.round(expectedPerDay * 10) / 10;
+  const expectedPerDayLabel = expectedPerDayRounded.toLocaleString('fr-FR', {minimumFractionDigits:0, maximumFractionDigits:1});
+  const expectedPerDayPlural = expectedPerDayRounded > 1;
   const isToday = day === t, isYest = day === addDays(t,-1);
   const title = isToday ? "Aujourd'hui" : isYest ? 'Hier' : cap(fmtLong(day));
   const sub = (isToday || isYest) ? cap(fmtLong(day)) : String(parse(day).getFullYear());
@@ -692,6 +698,7 @@ function viewToday(){
     <span class="num ${ui.pop ? 'pop' : ''}">${n}</span><span class="cap">${n>1?'œufs':'œuf'}</span>
   </div>
   <p class="note">${esc(note)}</p>
+  <p class="expected-note">≈ ${esc(expectedPerDayLabel)} œuf${expectedPerDayPlural ? 's' : ''} espéré${expectedPerDayPlural ? 's' : ''} par jour</p>
   ${isToday ? '' : '<button class="link back" data-a="goToday">Revenir à aujourd’hui</button>'}
   <div class="sub" style="margin-top:12px">Type d’œuf · espèce</div>
   <div class="types">${chips}</div>
