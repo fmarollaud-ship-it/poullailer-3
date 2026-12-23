@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — gestion des œufs d’ornement 2.5.2</title>
+<title>Poulailler — suivi de ponte hebdomadaire et annuel 2.5.3</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -68,6 +68,12 @@ button.round{width:48px;padding:0;font:600 26px/1 var(--round);border-radius:50%
 @keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
 .note{text-align:center;min-height:24px;color:var(--muted)}
 .expected-note{text-align:center;color:var(--muted);font-size:14px;margin:-2px 0 8px}
+.tracking-counters{display:grid;grid-template-columns:1fr;gap:8px;margin:6px 0 12px}
+.tracking-counter{padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:13px}
+.tracking-counter-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.tracking-counter-label{font-size:13px;font-weight:650;color:var(--muted)}
+.tracking-counter-value{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.tracking-counter-period{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
 .back{display:block;margin:8px auto 0}
 
 /* Pastilles de type d'œuf et filtres */
@@ -178,8 +184,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.5.2';
-  const APP_BUILD = '2026-12-23-daily-egg-expectation';
+  const APP_VERSION = '2.5.3';
+  const APP_BUILD = '2026-12-23-weekly-and-yearly-egg-counters';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -552,6 +558,44 @@ function layingExpectation(){
   return {hens:hens.length, classified:byCategory.reduce((n,x)=>n+x.count,0), expected:byCategory.reduce((n,x)=>n+x.expected,0), byCategory};
 }
 
+// Compteurs calendaires calculés depuis les œufs enregistrés : aucun total
+// n'est stocké séparément, ce qui évite les doubles comptages et les oublis
+// lors du passage au lundi ou au 1er janvier.
+function daysInclusive(start, end){
+  if (!validDateYmd(start) || !validDateYmd(end) || end < start) return 0;
+  const utc = value => {
+    const [y,m,d] = value.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((utc(end) - utc(start)) / 86400000) + 1;
+}
+
+function formatProgressNumber(value){
+  const rounded = Math.round((Number(value) || 0) * 10) / 10;
+  return rounded.toLocaleString('fr-FR', {minimumFractionDigits:0, maximumFractionDigits:1});
+}
+
+function formatProgressDate(value){
+  return parse(value).toLocaleDateString('fr-FR', {day:'2-digit', month:'2-digit', year:'numeric'});
+}
+
+function eggProgressCounters(date = todayStr()){
+  const weekStart = mondayOf(date);
+  const yearStart = `${date.slice(0,4)}-01-01`;
+  const dailyExpected = layingExpectation().expected / 7;
+  const eggs = productionEggs();
+  const countInPeriod = (start, end) => eggs.filter(e =>
+    validDateYmd(e.date) && e.date >= start && e.date <= end
+  ).length;
+  const makePeriod = start => ({
+    actual: countInPeriod(start, date),
+    expected: dailyExpected * daysInclusive(start, date),
+    start,
+    end:date
+  });
+  return {week:makePeriod(weekStart), year:makePeriod(yearStart), dailyExpected};
+}
+
 function seedLayerCategoriesForBreed(breed){
   if (!breed || state.layerCategories.some(c => c.breedId === breed.id)) return;
   const source = state.breeds.find(b => b.id !== breed.id && b.species === breed.species &&
@@ -622,6 +666,11 @@ function viewToday(){
   const expectedPerDayRounded = Math.round(expectedPerDay * 10) / 10;
   const expectedPerDayLabel = expectedPerDayRounded.toLocaleString('fr-FR', {minimumFractionDigits:0, maximumFractionDigits:1});
   const expectedPerDayPlural = expectedPerDayRounded > 1;
+  const progress = eggProgressCounters(t);
+  const weekCounter = `${progress.week.actual} / ${formatProgressNumber(progress.week.expected)} œufs`;
+  const yearCounter = `${progress.year.actual} / ${formatProgressNumber(progress.year.expected)} œufs`;
+  const weekPeriod = `Du ${formatProgressDate(progress.week.start)} au ${formatProgressDate(progress.week.end)}`;
+  const yearPeriod = `Du ${formatProgressDate(progress.year.start)} au ${formatProgressDate(progress.year.end)}`;
   const isToday = day === t, isYest = day === addDays(t,-1);
   const title = isToday ? "Aujourd'hui" : isYest ? 'Hier' : cap(fmtLong(day));
   const sub = (isToday || isYest) ? cap(fmtLong(day)) : String(parse(day).getFullYear());
@@ -699,6 +748,16 @@ function viewToday(){
   </div>
   <p class="note">${esc(note)}</p>
   <p class="expected-note">≈ ${esc(expectedPerDayLabel)} œuf${expectedPerDayPlural ? 's' : ''} espéré${expectedPerDayPlural ? 's' : ''} par jour</p>
+  <div class="tracking-counters" aria-label="Suivi cumulé de la ponte">
+    <div class="tracking-counter" aria-live="polite">
+      <div class="tracking-counter-head"><span class="tracking-counter-label">Cette semaine</span><strong class="tracking-counter-value">${esc(weekCounter)}</strong></div>
+      <span class="tracking-counter-period">${esc(weekPeriod)} · remise à zéro chaque lundi</span>
+    </div>
+    <div class="tracking-counter" aria-live="polite">
+      <div class="tracking-counter-head"><span class="tracking-counter-label">Cumul de l’année civile ${esc(t.slice(0,4))}</span><strong class="tracking-counter-value">${esc(yearCounter)}</strong></div>
+      <span class="tracking-counter-period">${esc(yearPeriod)} · actualisé à chaque ajout d’œuf</span>
+    </div>
+  </div>
   ${isToday ? '' : '<button class="link back" data-a="goToday">Revenir à aujourd’hui</button>'}
   <div class="sub" style="margin-top:12px">Type d’œuf · espèce</div>
   <div class="types">${chips}</div>
