@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — suivi de ponte hebdomadaire et annuel 2.5.3</title>
+<title>Poulailler — suivi de ponte hebdomadaire et annuel 2.5.4</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -184,8 +184,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.5.3';
-  const APP_BUILD = '2026-12-23-weekly-and-yearly-egg-counters';
+  const APP_VERSION = '2.5.4';
+  const APP_BUILD = '2026-12-23-egg-counter-exports';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -1027,6 +1027,17 @@ function buildCsv(){
   ]));
   out.push('');
 
+  // Les deux compteurs de l'accueil sont également repris dans le bilan exporté.
+  const progress = eggProgressCounters(t);
+  const oneDecimal = value => Math.round((Number(value) || 0) * 10) / 10;
+  out.push(line(['Compteurs de ponte']));
+  out.push(line(['Compteur','Début de période','Date de mise à jour','Œufs obtenus','Œufs espérés']));
+  out.push(line(['Semaine en cours', progress.week.start, progress.week.end,
+    progress.week.actual, oneDecimal(progress.week.expected)]));
+  out.push(line([`Année civile ${t.slice(0,4)}`, progress.year.start, progress.year.end,
+    progress.year.actual, oneDecimal(progress.year.expected)]));
+  out.push('');
+
   const titles = {
     d14:'par jour, 14 derniers jours',
     d30:'par jour, 30 derniers jours',
@@ -1855,6 +1866,7 @@ case 'exportOne': {
     'Espèces':'especes.csv',
     'Groupes d’œufs':'groupes_oeufs.csv',
     'Catégories de pondeuses':'categories_pondeuses.csv',
+    'Compteurs de ponte':'compteurs_ponte.csv',
     'Couveuse':'couveuse.csv',
     'Investissements':'investissements.csv',
     'Ventes':'ventes.csv',
@@ -2190,6 +2202,24 @@ function buildLayerCategoriesCsv(){
   return csvFile(['ID','Espèce','ID race','Race','Groupe d’œufs','Catégorie','Âge minimum (mois)','Âge maximum (mois, exclusif)','Œufs attendus / semaine'], rows);
 }
 
+function buildProgressCountersCsv(){
+  const date = todayStr();
+  const progress = eggProgressCounters(date);
+  const oneDecimal = value => Math.round((Number(value) || 0) * 10) / 10;
+  const rows = [
+    ['Semaine en cours', progress.week.start, progress.week.end,
+      progress.week.actual, oneDecimal(progress.week.expected),
+      oneDecimal(progress.week.actual - progress.week.expected), oneDecimal(progress.dailyExpected)],
+    [`Année civile ${date.slice(0,4)}`, progress.year.start, progress.year.end,
+      progress.year.actual, oneDecimal(progress.year.expected),
+      oneDecimal(progress.year.actual - progress.year.expected), oneDecimal(progress.dailyExpected)]
+  ];
+  return csvFile([
+    'Compteur','Début de période','Date de mise à jour','Œufs obtenus','Œufs espérés',
+    'Écart (obtenus - espérés)','Espérance moyenne par jour'
+  ], rows);
+}
+
 function buildInvestCsv(){
   const rows = state.invest.map(i => [i.id, i.date, i.label, i.amount]);
   return csvFile(['ID','Date','Libellé','Montant (€)'], rows);
@@ -2211,6 +2241,7 @@ function getAllExports(){
     'especes.csv':buildSpeciesCsv(),
     'groupes_oeufs.csv':buildEggGroupsCsv(),
     'categories_pondeuses.csv':buildLayerCategoriesCsv(),
+    'compteurs_ponte.csv':buildProgressCountersCsv(),
     'couveuse.csv':buildIncubCsv(),
     'investissements.csv':buildInvestCsv(),
     'ventes.csv':buildSalesCsv(),
@@ -2227,6 +2258,7 @@ const EXPORT_FILES = {
   'Espèces':'especes.csv',
   'Groupes d’œufs':'groupes_oeufs.csv',
   'Catégories de pondeuses':'categories_pondeuses.csv',
+  'Compteurs de ponte':'compteurs_ponte.csv',
   'Couveuse':'couveuse.csv',
   'Investissements':'investissements.csv',
   'Ventes':'ventes.csv',
@@ -2243,6 +2275,7 @@ function exportCount(label){
     case 'Espèces': return state.types.length;
     case 'Groupes d’œufs': return state.eggGroups.length;
     case 'Catégories de pondeuses': return state.layerCategories.length;
+    case 'Compteurs de ponte': return 2;
     case 'Couveuse': return state.incub.eggs.length;
     case 'Investissements': return state.invest.length;
     case 'Ventes': return state.hens.filter(h => h.status === 'vendu' && h.sale).length;
@@ -2263,7 +2296,7 @@ function sheetExport(){
   }).join('');
   return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Exports">
     <h2>Exports et sauvegarde</h2>
-    <p class="sub">Le bilan respecte le filtre et la période choisis. Les autres fichiers reprennent toutes les données enregistrées. Le ZIP contient également une sauvegarde JSON complète.</p>
+    <p class="sub">Le bilan respecte le filtre et la période choisis. Le fichier « Compteurs de ponte » reprend les totaux de la semaine et de l’année avec leurs dates. Le ZIP contient tous les CSV et une sauvegarde JSON complète.</p>
     <label style="margin-top:12px">Aperçu du bilan<textarea class="big" id="f-csv" rows="8" readonly wrap="off" spellcheck="false">${esc(s.text || buildCsv())}</textarea></label>
     ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}${s.msg ? `<p class="ok">${esc(s.msg)}</p>` : ''}
     <div class="row"><button class="primary" data-a="shareCsv">Partager le bilan</button><button data-a="copyCsv">Copier le bilan</button></div>
