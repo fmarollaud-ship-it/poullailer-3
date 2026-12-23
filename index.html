@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Poulailler — catégories de ponte par race 2.4.1</title>
+<title>Poulailler — gestion des œufs d’ornement 2.5.1</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -177,8 +177,8 @@ label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 <script>
 (async function poulaillerBoot(){
   const appNode = document.getElementById('app');
-  const APP_VERSION = '2.4.1';
-  const APP_BUILD = '2026-12-20-breed-category-filter';
+  const APP_VERSION = '2.5.1';
+  const APP_BUILD = '2026-12-23-regression-fixes';
   const dependencyErrors = [];
   document.documentElement.dataset.poulaillerVersion = APP_VERSION;
 
@@ -334,7 +334,7 @@ function applyTheme(k){
 
 const RANGES = {d14:'14 j', d30:'30 j', w12:'12 sem.', m12:'12 mois'};
 let state = {
-  types: DEFAULT_TYPES.slice(), lastType:'Poule', breeds:[], eggGroups:[], hens:[], eggs:[],
+  types: DEFAULT_TYPES.slice(), lastType:'Poule', breeds:[], eggGroups:[], hens:[], eggs:[], ornEggs:[],
   incub:{start:'', eggs:[]}, incubDays:{...INCUB_DAYS},
   layerCategories:[],
   layerCategoryTemplates: DEFAULT_LAYER_CATEGORIES.map(c => ({...c})),
@@ -391,6 +391,15 @@ function normalize(o){
             purpose: h.purpose === 'ornement' ? 'ornement' : 'elevage'};
   });
 
+  const ornEggs = (Array.isArray(o.ornEggs) ? o.ornEggs : [])
+    .filter(e => e && e.id && validDateYmd(e.date))
+    .map(e => {
+      const type = String(e.type || 'Poule');
+      return {id:String(e.id), date:e.date, type,
+        breed:breeds.some(b => b.id === e.breed && b.species === type) ? e.breed : null,
+        note:String(e.note || '')};
+    });
+
   const eggs = (Array.isArray(o.eggs) ? o.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.date)).map(e => {
     let breed = e.breed || null;
     if (!breed && e.hen){ const h = hens.find(x => x.id === e.hen); breed = h ? h.breedId : null; }
@@ -404,12 +413,14 @@ function normalize(o){
   hens.forEach(h => { if (!types.includes(h.species)) types.push(h.species); });
   breeds.forEach(b => { if (!types.includes(b.species)) types.push(b.species); });
   eggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
+  ornEggs.forEach(e => { if (!types.includes(e.type)) types.push(e.type); });
 
   const ic = o.incub || {};
   const incub = {start: /^\d{4}-\d{2}-\d{2}$/.test(ic.start || '') ? ic.start : '',
     eggs: (Array.isArray(ic.eggs) ? ic.eggs : []).filter(e => e && e.id && /^\d{4}-\d{2}-\d{2}$/.test(e.added))
       .map(e => ({id:e.id, type:e.type || 'Poule', breed: breeds.some(b => b.id === e.breed && b.species === (e.type || 'Poule')) ? e.breed : null, added:e.added,
-        fate: ['cours','clair','mort'].includes(e.fate) ? e.fate : 'cours', note:e.note || ''}))};
+        fate: ['cours','clair','mort'].includes(e.fate) ? e.fate : 'cours', note:e.note || '',
+        purpose:e.purpose === 'ornement' ? 'ornement' : 'elevage'}))};
 
   const incubDays = {...INCUB_DAYS};
   if (o.incubDays && typeof o.incubDays === 'object'){
@@ -463,13 +474,18 @@ function normalize(o){
     .map(i => ({id:i.id, date:i.date || '', label:String(i.label || ''), amount:Number(i.amount) || 0}));
 
   // Les œufs enregistrés par race héritent aussi de leur groupe pour l'historique.
-  return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, eggGroups, hens, eggs, incub, incubDays, layerCategories, layerCategoryTemplates:keptTemplates, invest};
+  return {types, lastType: types.includes(o.lastType) ? o.lastType : types[0], breeds, eggGroups, hens, eggs, ornEggs, incub, incubDays, layerCategories, layerCategoryTemplates:keptTemplates, invest};
 }
   /* ---------- Utilitaires ---------- */
 const $app = document.getElementById('app');
 const pad = n => String(n).padStart(2,'0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); };
+function validDateYmd(s){
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = parse(s);
+  return !Number.isNaN(d.getTime()) && ymd(d) === s;
+}
 const addDays = (s,n) => { const d = parse(s); d.setDate(d.getDate()+n); return ymd(d); };
 const mondayOf = s => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return ymd(d); };
 const todayStr = () => ymd(new Date());
@@ -486,8 +502,26 @@ const colorOf = tp => `var(--c${Math.max(0, state.types.indexOf(tp)) % 6})`;
 const breedName = id => { const b = state.breeds.find(x => x.id === id); return b ? b.name : ''; };
 const eggGroupName = id => { const g = state.eggGroups.find(x => x.id === id); return g ? g.name : ''; };
 const groupForBreed = id => { const b = state.breeds.find(x => x.id === id); return b ? b.eggGroupId : null; };
-const eggGroupIdOfEgg = e => e && e.breed ? groupForBreed(e.breed) : (e ? e.eggGroupId || null : null);
-const layersOf = f => state.hens.filter(h => h.role === 'f' && !isGone(h) && (f === 'all' || h.species === f));
+const eggGroupIdOfEgg = e => e && e.breed ? (groupForBreed(e.breed) || e.eggGroupId || null) : (e ? e.eggGroupId || null : null);
+function getOrnamentalOnlyBreedIds(){
+  return new Set(state.breeds.filter(b =>
+    state.hens.some(h => h.breedId === b.id && h.purpose === 'ornement') &&
+    !state.hens.some(h => h.breedId === b.id && h.purpose !== 'ornement' && h.role === 'f')
+  ).map(b => b.id));
+}
+function isOrnamentalOnlyEgg(e, ornamentalIds){
+  const ids = ornamentalIds || getOrnamentalOnlyBreedIds();
+  if (e && e.breed) return ids.has(e.breed);
+  const groupId = e && e.eggGroupId;
+  if (!groupId) return false;
+  const groupBreeds = state.breeds.filter(b => b.eggGroupId === groupId);
+  return groupBreeds.length > 0 && groupBreeds.every(b => ids.has(b.id));
+}
+function productionEggs(){
+  const ornamentalIds = getOrnamentalOnlyBreedIds();
+  return state.eggs.filter(e => !isOrnamentalOnlyEgg(e, ornamentalIds));
+}
+const layersOf = f => state.hens.filter(h => h.role === 'f' && h.purpose !== 'ornement' && !isGone(h) && (f === 'all' || h.species === f));
 
 function ageMonths(birth){
   if (!birth || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) return null;
@@ -542,7 +576,7 @@ function ensureBreedEggGroup(breed){
   seedLayerCategoriesForBreed(breed);
   return group;
 }
-const tally = () => { const m = {}; for (const e of state.eggs) m[e.date] = (m[e.date]||0) + 1; return m; };
+const tally = () => { const m = {}; for (const e of productionEggs()) m[e.date] = (m[e.date]||0) + 1; return m; };
 
 function breedOptions(sp, sel, isNew){
   const bs = state.breeds.filter(b => b.species === sp).sort(byName);
@@ -586,7 +620,7 @@ function viewToday(){
   const title = isToday ? "Aujourd'hui" : isYest ? 'Hier' : cap(fmtLong(day));
   const sub = (isToday || isYest) ? cap(fmtLong(day)) : String(parse(day).getFullYear());
   const cur = state.lastType;
-  const own = state.eggs.filter(e => e.date === day);
+  const own = productionEggs().filter(e => e.date === day);
   const ownT = own.filter(e => e.type === cur);
   const bd = {}; own.forEach(e => bd[e.type] = (bd[e.type]||0) + 1);
   const kinds = Object.keys(bd);
@@ -598,13 +632,14 @@ function viewToday(){
   }).join('') + `<button class="tchip" data-a="species" aria-label="Gérer les espèces">+</button>`;
 
   const animals = layersOf(cur).sort(byName);
+  const ornamentalOnlyBreedIds = getOrnamentalOnlyBreedIds();
   const countsByGroup = {};
   ownT.forEach(e => {
     const gid = eggGroupIdOfEgg(e);
     if (gid) countsByGroup[gid] = (countsByGroup[gid] || 0) + 1;
   });
   const groupRows = state.eggGroups.filter(g => g.species === cur).map(g => {
-    const breeds = state.breeds.filter(b => b.eggGroupId === g.id && b.species === cur);
+    const breeds = state.breeds.filter(b => b.eggGroupId === g.id && b.species === cur && !ornamentalOnlyBreedIds.has(b.id));
     const breedIds = new Set(breeds.map(b => b.id));
     const count = animals.filter(h => breedIds.has(h.breedId)).length;
     return {group:g, breeds, count, eggs:countsByGroup[g.id] || 0};
@@ -627,12 +662,7 @@ function viewToday(){
     note = `dont ${free} sans groupe précisé`;
   }
 
-  const expectation = layingExpectation();
-  const expectationView = expectation.hens ? `<div class="setting-section" style="margin-top:12px;padding:10px 12px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>Potentiel de ponte estimé</strong><strong>${expectation.expected.toLocaleString('fr-FR',{maximumFractionDigits:1})} œufs / semaine</strong></div>
-    <div class="setting-small">${expectation.classified} poule${expectation.classified>1?'s':''} classée${expectation.classified>1?'s':''} sur ${expectation.hens} en ponte, selon leur âge et les réglages.</div>
-    ${expectation.byCategory.length ? `<div class="setting-small" style="margin-top:5px">${expectation.byCategory.map(x => `${esc(breedName(x.category.breedId))} · ${esc(x.category.name)} : ${x.count} × ${x.category.expectedEggsPerWeek} = ${x.expected} œufs/sem.`).join(' · ')}</div>` : ''}
-  </div>` : '';
+
 
   let who = '';
   const whoHead = `<div class="head2"><h2>Groupe d'œufs</h2><button class="link" data-a="tab" data-tab="settings">Paramétrer</button></div>`;
@@ -661,7 +691,6 @@ function viewToday(){
   <div class="egg" role="img" aria-label="${n} ${n>1?'œufs':'œuf'}">
     <span class="num ${ui.pop ? 'pop' : ''}">${n}</span><span class="cap">${n>1?'œufs':'œuf'}</span>
   </div>
-  ${expectationView}
   <p class="note">${esc(note)}</p>
   ${isToday ? '' : '<button class="link back" data-a="goToday">Revenir à aujourd’hui</button>'}
   <div class="sub" style="margin-top:12px">Type d’œuf · espèce</div>
@@ -710,8 +739,47 @@ function viewToday(){
   <div class="chips">${chips}</div>
   ${active.length ? groups : `<div class="empty" style="margin-top:12px">${J ? 'Aucun poussin. Ils arrivent ici quand un œuf éclot en couveuse.' : O ? 'Aucun animal d’ornementation enregistré. Tu peux en ajouter ici.' : 'Aucun animal enregistré. Ajoute chacun avec un nom ou un numéro de bague.'}</div>`}
   <div class="row"><button class="primary" data-a="newHen" data-role="${J ? 'j' : 'f'}">Ajouter un ${J ? 'poussin' : 'animal'}</button></div>
+  ${O ? ornamentEggsView() : ''}
   <div class="row"><button data-a="species">Espèces</button><button data-a="breeds">Races</button></div>
   ${more('Morts', dead, dead.length)}${more('Vendus', sold, sold.length + ' · ' + fmtEur(total))}`;
+}
+
+/* ---------- Œufs d'ornementation ---------- */
+function ornamentEggsView(){
+  const eggs = state.ornEggs.slice().sort((a,b) => b.date.localeCompare(a.date));
+  const rows = eggs.map(e => `<li class="rowli">
+    <div class="grow" style="padding:10px 12px"><strong>${esc(e.type)}${e.breed ? ' · ' + esc(breedName(e.breed)) : ''}</strong>
+    <span class="sub">${esc(fmtShort(e.date))}${e.note ? ' · ' + esc(e.note) : ''}</span></div>
+    <button data-a="editOrnEgg" data-id="${esc(e.id)}">Modifier</button>
+    <button data-a="ornToIncub" data-id="${esc(e.id)}">Couveuse</button>
+    <button data-a="ornToChick" data-id="${esc(e.id)}">Poussin</button>
+  </li>`).join('');
+  return `<section class="setting-section"><h2>Œufs d'ornementation</h2>
+    <p class="setting-help">Enregistre ici les œufs de tes races d’ornement. Ils ne sont pas inclus dans les statistiques de ponte. Tu peux les transférer vers la couveuse ou créer directement un poussin.</p>
+    <div class="row"><button class="primary" data-a="newOrnEgg">Enregistrer un œuf</button></div>
+    ${rows ? `<ul class="list" style="margin-top:12px">${rows}</ul>` : '<p class="setting-small" style="margin-top:10px">Aucun œuf d’ornement enregistré.</p>'}
+  </section>`;
+}
+
+function sheetOrnEgg(){
+  const s = ui.sheet;
+  const e = s.id ? state.ornEggs.find(x => x.id === s.id) : null;
+  const draft = s.draft || {};
+  const sp = draft.type || (e ? e.type : (state.hens.find(h => h.purpose === 'ornement' && h.role === 'f') || {}).species || state.lastType);
+  const selectedBreed = draft.breed !== undefined ? draft.breed : (e ? e.breed : '');
+  const breedIds = new Set(state.hens.filter(h => h.purpose === 'ornement' && h.species === sp).map(h => h.breedId).filter(Boolean));
+  if (selectedBreed) breedIds.add(selectedBreed);
+  const breeds = state.breeds.filter(b => b.species === sp && breedIds.has(b.id)).sort(byName);
+  return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Œuf d'ornementation">
+    <h2>${e ? 'Modifier l’œuf' : 'Enregistrer un œuf d’ornementation'}</h2>
+    <label>Espèce<select id="oe-species">${state.types.map(tp => `<option value="${esc(tp)}" ${tp===sp?'selected':''}>${esc(tp)}</option>`).join('')}</select></label>
+    <label>Race<select id="oe-breed"><option value="">Race non précisée</option>${breeds.map(b => `<option value="${esc(b.id)}" ${selectedBreed===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
+    <label>Date de ponte<input id="oe-date" type="date" value="${esc(draft.date || e?.date || todayStr())}"></label>
+    <label>Note<input id="oe-note" value="${esc(draft.note ?? e?.note ?? '')}" placeholder="Facultatif"></label>
+    ${s.error ? `<p class="err">${esc(s.error)}</p>` : ''}
+    <div class="row"><button data-a="close">Annuler</button><button class="primary" data-a="saveOrnEgg">Enregistrer</button></div>
+    ${e ? `<div class="row"><button class="link danger" data-a="delOrnEgg">Supprimer</button></div>` : ''}
+  </div></div>`;
 }
 
 /* ---------- Vue : Bilan ---------- */
@@ -744,10 +812,11 @@ function buildBuckets(range, t){
 function viewStats(){
   if (ui.filter !== 'all' && !state.types.includes(ui.filter)) ui.filter = 'all';
   const f = ui.filter, t = todayStr();
-  if (!state.eggs.length){
+  const allProductionEggs = productionEggs();
+  if (!allProductionEggs.length){
     return `<h1>Bilan</h1><div class="empty" style="margin-top:16px">Le bilan des pontes apparaîtra dès le premier œuf enregistré. Tu peux néanmoins exporter tes animaux, races, espèces, investissements et données de couveuse.</div>${moneyBlock()}<div class="row"><button class="primary" data-a="exportCsv">Exporter les données</button></div>${backupBtn()}`;
   }
-  const eggs = f === 'all' ? state.eggs : state.eggs.filter(e => e.type === f);
+  const eggs = f === 'all' ? allProductionEggs : allProductionEggs.filter(e => e.type === f);
   const tl = {}; eggs.forEach(e => tl[e.date] = (tl[e.date]||0) + 1);
   const days = n => Array.from({length:n}, (_,i) => addDays(t, -(n-1-i)));
   const sum = a => a.reduce((s,d) => s + (tl[d]||0), 0);
@@ -841,7 +910,7 @@ function buildCsv(){
   const f = ui.filter || 'all';
   const t = todayStr();
 
-  const eggs = (state.eggs || []).filter(e =>
+  const eggs = productionEggs().filter(e =>
     f === 'all' || e.type === f
   );
 
@@ -1079,15 +1148,23 @@ function sheetHen(){
 function sheetBreeds(){
   const s = ui.sheet;
   const sp = s.sp || state.lastType;
-  const used = b => ({na: state.hens.filter(h => h.breedId === b.id).length, ne: state.eggs.filter(e => e.breed === b.id).length});
+  const used = b => ({
+    na:state.hens.filter(h => h.breedId === b.id).length,
+    ne:productionEggs().filter(e => e.breed === b.id).length,
+    no:state.ornEggs.filter(e => e.breed === b.id).length,
+    ni:state.incub.eggs.filter(e => e.breed === b.id).length
+  });
   const groups = state.types.map(tp => {
     const bs = state.breeds.filter(b => b.species === tp).sort(byName);
     if (!bs.length) return '';
     return `<h2 class="grp" style="margin:16px 0 6px"><span>${esc(tp)}</span></h2><ul class="list">` + bs.map(b => {
       if (s.edit === b.id) return `<li><input id="f-rename" value="${esc(b.name)}" autocomplete="off" style="margin:0;flex:1"><button class="primary" data-a="renameOk" data-id="${b.id}">OK</button>`;
       const {na, ne} = used(b);
-      return `<li><div class="grow"><strong>${esc(b.name)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
-        <button data-a="renameBreed" data-id="${b.id}">Renommer</button>${(!na && !ne) ? `<button data-a="delBreed" data-id="${b.id}">Retirer</button>` : ''}</li>`;
+      const {no, ni} = used(b);
+      const detail = [na ? pl(na,'fiche') : 'aucune fiche', ne ? pl(ne,'œuf de ponte') : 'aucun œuf de ponte',
+        no ? pl(no,'œuf d’ornement') : '', ni ? pl(ni,'œuf en couveuse') : ''].filter(Boolean).join(', ');
+      return `<li><div class="grow"><strong>${esc(b.name)}</strong><span class="sub">${esc(detail)}</span></div>
+        <button data-a="renameBreed" data-id="${b.id}">Renommer</button>${(!na && !ne && !no && !ni) ? `<button data-a="delBreed" data-id="${b.id}">Retirer</button>` : ''}</li>`;
     }).join('') + `</ul>`;
   }).join('');
   return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Races">
@@ -1106,11 +1183,13 @@ function sheetBreeds(){
 function sheetSpecies(){
   const s = ui.sheet;
   const rows = state.types.map(tp => {
-    const na = state.hens.filter(h => h.species === tp).length, ne = state.eggs.filter(e => e.type === tp).length;
+    const na = state.hens.filter(h => h.species === tp).length;
+    const ne = productionEggs().filter(e => e.type === tp).length;
+    const no = state.ornEggs.filter(e => e.type === tp).length;
     const ni = state.incub.eggs.filter(e => e.type === tp).length;
-    const unused = !na && !ne && !ni && state.types.length > 1 && !state.breeds.some(b => b.species === tp);
+    const unused = !na && !ne && !no && !ni && state.types.length > 1 && !state.breeds.some(b => b.species === tp);
     return `<li><span class="dot" style="background:${colorOf(tp)}"></span>
-          <div class="grow"><strong>${esc(tp)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf') : 'aucun œuf'}</span></div>
+          <div class="grow"><strong>${esc(tp)}</strong><span class="sub">${na ? pl(na,'fiche') : 'aucune fiche'}, ${ne ? pl(ne,'œuf de ponte') : 'aucun œuf de ponte'}${no ? ', ' + pl(no,'œuf d’ornement') : ''}</span></div>
       ${unused ? `<button data-a="delSpecies" data-type="${esc(tp)}">Retirer</button>` : ''}</li>`;
   }).join('');
   return `<div class="scrim" data-a="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Espèces">
@@ -1233,7 +1312,7 @@ function viewSettings(){
   const groups = state.eggGroups.slice().sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
   const groupCards = groups.map(g => {
     const breeds = state.breeds.filter(b => b.eggGroupId === g.id).map(b => b.name);
-    const usedEggs = state.eggs.filter(e => eggGroupIdOfEgg(e) === g.id).length;
+    const usedEggs = productionEggs().filter(e => eggGroupIdOfEgg(e) === g.id).length;
     const assigned = state.breeds.some(b => b.eggGroupId === g.id);
     const canDelete = !assigned && !usedEggs;
     return `<div class="setting-card"><strong>${esc(g.name)}</strong><div class="setting-small">${esc(g.species)} · ${breeds.length ? 'Races : ' + esc(breeds.join(', ')) : 'Aucune race associée'} · ${usedEggs} œuf(s) enregistré(s)</div>
@@ -1247,7 +1326,9 @@ function viewSettings(){
     return `<div class="setting-row"><strong>${esc(tp)}</strong>${breeds.map(b => `<label>${esc(b.name)}<select data-group-breed="${esc(b.id)}">${options.map(g => `<option value="${esc(g.id)}" ${g.id === b.eggGroupId ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`).join('')}</div>`;
   }).join('');
 
-  const sortedBreeds = state.breeds.slice().sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
+  const ornamentalOnlyBreedIds = getOrnamentalOnlyBreedIds();
+  const sortedBreeds = state.breeds.filter(b => !ornamentalOnlyBreedIds.has(b.id))
+    .sort((a,b) => a.species.localeCompare(b.species,'fr') || byName(a,b));
   const defaultBreed = sortedBreeds.find(b => b.species === 'Poule') || sortedBreeds[0] || null;
   const lcFilter = ui.lcFilter === 'all' ? 'all'
     : (sortedBreeds.some(b => b.id === ui.lcFilter) ? ui.lcFilter : (defaultBreed ? defaultBreed.id : 'all'));
@@ -1411,7 +1492,7 @@ function loginView(){
   const banners =
     (ui.loadFailed ? '<div class="banner">Les données enregistrées n’ont pas pu être lues. Rien n’est sauvegardé pour ne pas les écraser : recharge l’appli.</div>' : '') +
     (!ui.saveOk && !ui.loadFailed ? '<div class="banner">La sauvegarde a échoué. Utilise Sauvegarde / restauration dans Paramètres pour copier tes données.</div>' : '');
-  const sheet = !ui.sheet ? '' : ui.sheet.type === 'hen' ? sheetHen() : ui.sheet.type === 'species' ? sheetSpecies() : ui.sheet.type === 'breeds' ? sheetBreeds() : ui.sheet.type === 'export' ? sheetExport() : ui.sheet.type === 'iegg' ? sheetIegg() : ui.sheet.type === 'incub' ? sheetIncub() : ui.sheet.type === 'money' ? sheetMoney() : ui.sheet.type === 'theme' ? sheetTheme() : ui.sheet.type === 'eggGroup' ? sheetEggGroup() : sheetBackup();
+  const sheet = !ui.sheet ? '' : ui.sheet.type === 'hen' ? sheetHen() : ui.sheet.type === 'species' ? sheetSpecies() : ui.sheet.type === 'breeds' ? sheetBreeds() : ui.sheet.type === 'export' ? sheetExport() : ui.sheet.type === 'iegg' ? sheetIegg() : ui.sheet.type === 'ornEgg' ? sheetOrnEgg() : ui.sheet.type === 'incub' ? sheetIncub() : ui.sheet.type === 'money' ? sheetMoney() : ui.sheet.type === 'theme' ? sheetTheme() : ui.sheet.type === 'eggGroup' ? sheetEggGroup() : sheetBackup();
   const tabs = [['today','Aujourd’hui'],['incub','Couveuse'],['hens','Animaux'],['orn','Ornement'],['chicks','Poussins'],['stats','Bilan'],['settings','⚙ Paramètres']].map(([k,l]) =>
     `<button data-a="tab" data-tab="${k}" ${ui.tab===k ? 'aria-current="true"' : ''}>${l}</button>`).join('');
   $app.innerHTML = banners + body + sheet + `<div class="tabbar"><nav>${tabs}</nav></div>`;
@@ -1498,6 +1579,38 @@ function act(a, d, el, ev){
       break;
     }
     case 'newHen': ui.sheet = {type:'hen', id:null, species:state.lastType, role:d.role || 'f', purpose:ui.tab === 'orn' ? 'ornement' : 'elevage'}; break;
+    case 'newOrnEgg': ui.sheet = {type:'ornEgg', id:null}; break;
+    case 'editOrnEgg': ui.sheet = {type:'ornEgg', id:d.id}; break;
+    case 'saveOrnEgg': {
+      const raw = {type:val('oe-species'), breed:val('oe-breed') || null,
+        date:val('oe-date') || todayStr(), note:val('oe-note').trim()};
+      const fail = msg => { ui.sheet.draft = raw; ui.sheet.error = msg; };
+      if (!state.types.includes(raw.type)){ fail('Choisis une espèce valide.'); break; }
+      if (!validDateYmd(raw.date)){ fail('Saisis une date de ponte valide.'); break; }
+      if (raw.date > todayStr()){ fail('La date de ponte ne peut pas être dans le futur.'); break; }
+      if (raw.breed && !state.breeds.some(b => b.id === raw.breed && b.species === raw.type)){
+        fail('La race sélectionnée ne correspond pas à l’espèce.'); break;
+      }
+      const egg = {id:ui.sheet.id || uid(), ...raw};
+      const ix = state.ornEggs.findIndex(x => x.id === egg.id);
+      if (ix >= 0) state.ornEggs[ix] = egg; else state.ornEggs.push(egg);
+      ui.sheet = null; save(); break;
+    }
+    case 'delOrnEgg': state.ornEggs = state.ornEggs.filter(e => e.id !== ui.sheet.id); ui.sheet = null; save(); break;
+    case 'ornToIncub': {
+      const e = state.ornEggs.find(x => x.id === d.id); if (!e) break;
+      state.incub.eggs.push({id:uid(), type:e.type, breed:e.breed, added:todayStr(), fate:'cours', note:e.note || '', purpose:'ornement'});
+      state.ornEggs = state.ornEggs.filter(x => x.id !== e.id);
+      ui.sheet = null; ui.tab = 'incub'; save(); break;
+    }
+    case 'ornToChick': {
+      const e = state.ornEggs.find(x => x.id === d.id); if (!e) break;
+      const id = uid();
+      state.hens.push({id, name:'Poussin ' + (state.hens.filter(h => h.role === 'j').length + 1),
+        species:e.type, role:'j', status:'vivant', breedId:e.breed, birth:todayStr(), ring:'', note:e.note || '', sale:null, purpose:'ornement'});
+      state.ornEggs = state.ornEggs.filter(x => x.id !== e.id);
+      ui.sheet = {type:'hen', id}; ui.tab = 'chicks'; ui.top = true; save(); break;
+    }
     case 'editHen': ui.sheet = {type:'hen', id:d.id}; break;
     case 'close': ui.sheet = null; break;
     case 'scrim': if (ev.target !== el) return; ui.sheet = null; break;
@@ -1559,7 +1672,8 @@ function act(a, d, el, ev){
     }
     case 'delBreed': {
       const id = d.id;
-      const used = state.hens.some(h => h.breedId === id) || state.eggs.some(e => e.breed === id);
+      const used = state.hens.some(h => h.breedId === id) || state.eggs.some(e => e.breed === id) ||
+        state.ornEggs.some(e => e.breed === id) || state.incub.eggs.some(e => e.breed === id);
       if (!used){ state.breeds = state.breeds.filter(b => b.id !== id); state.layerCategories = state.layerCategories.filter(c => c.breedId !== id); ui.sheet.error = ''; ui.sheet.msg = ''; save(); }
       break;
     }
@@ -1573,7 +1687,8 @@ function act(a, d, el, ev){
     }
     case 'delSpecies': {
       const tp = d.type;
-      const used = state.hens.some(h => h.species === tp) || state.eggs.some(e => e.type === tp) || state.incub.eggs.some(e => e.type === tp) || state.breeds.some(b => b.species === tp);
+      const used = state.hens.some(h => h.species === tp) || state.eggs.some(e => e.type === tp) ||
+        state.ornEggs.some(e => e.type === tp) || state.incub.eggs.some(e => e.type === tp) || state.breeds.some(b => b.species === tp);
       if (!used && state.types.length > 1){
         const removedGroupIds = new Set(state.eggGroups.filter(g => g.species === tp).map(g => g.id));
         state.types = state.types.filter(x => x !== tp);
@@ -1669,6 +1784,7 @@ case 'exportOne': {
   const names = {
     'Animaux':'animaux.csv',
     'Œufs pondus':'oeufs_pondus.csv',
+  'Œufs d’ornement':'oeufs_ornement.csv',
     'Races':'races.csv',
     'Espèces':'especes.csv',
     'Groupes d’œufs':'groupes_oeufs.csv',
@@ -1747,7 +1863,7 @@ case 'exportAll': {
         if (e){ e.type = sp; e.breed = br; e.added = added; e.fate = val('i-fate') || e.fate; }
       } else {
         const n = Math.max(1, Math.min(99, parseInt(val('i-qty'), 10) || 1));
-        for (let k = 0; k < n; k++) state.incub.eggs.push({id:uid(), type:sp, breed:br, added, fate:'cours', note:''});
+        for (let k = 0; k < n; k++) state.incub.eggs.push({id:uid(), type:sp, breed:br, added, fate:'cours', note:'', purpose:'elevage'});
       }
       ui.sheet = null; save(); break;
     }
@@ -1756,7 +1872,7 @@ case 'exportAll': {
       const e = state.incub.eggs.find(x => x.id === ui.sheet.id); if (!e || e.fate !== 'cours') break;
       const id = uid();
       state.hens.push({id, name:'Poussin ' + (state.hens.filter(h => h.role === 'j').length + 1), species:e.type, role:'j', status:'vivant',
-        breedId:e.breed, birth:todayStr(), ring:'', note:'', sale:null});
+        breedId:e.breed, birth:todayStr(), ring:'', note:'', sale:null, purpose:e.purpose === 'ornement' ? 'ornement' : 'elevage'});
       state.incub.eggs = state.incub.eggs.filter(x => x.id !== e.id);
       ui.tab = 'chicks'; ui.top = true; ui.sheet = {type:'hen', id}; save(); break;
     }
@@ -1844,6 +1960,13 @@ document.addEventListener('change', ev => {
     const isNew = ev.target.value === '__new';
     bn.style.display = isNew ? 'block' : 'none';
     if (isNew) bn.focus();
+  } else if (id === 'oe-species'){
+    const sp = ev.target.value;
+    const breedIds = new Set(state.hens.filter(h => h.purpose === 'ornement' && h.species === sp).map(h => h.breedId).filter(Boolean));
+    const select = document.getElementById('oe-breed');
+    select.innerHTML = '<option value="">Race non précisée</option>' +
+      state.breeds.filter(b => b.species === sp && breedIds.has(b.id)).sort(byName)
+        .map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
   }
 });
 document.addEventListener('change', ev => {
@@ -1949,7 +2072,7 @@ function buildAnimalsCsv(){
 }
 
 function buildEggsCsv(){
-  const rows = state.eggs.map(e => [e.id, e.date, e.type, eggGroupName(eggGroupIdOfEgg(e)), breedName(e.breed)]);
+  const rows = productionEggs().map(e => [e.id, e.date, e.type, eggGroupName(eggGroupIdOfEgg(e)), breedName(e.breed)]);
   return csvFile(['ID','Date','Espèce','Groupe d’œufs','Race connue'], rows);
 }
 
@@ -1957,7 +2080,7 @@ function buildBreedsCsv(){
   const rows = state.breeds.map(b => [
     b.id, b.name, b.species, eggGroupName(b.eggGroupId),
     state.hens.filter(h => h.breedId === b.id).length,
-    state.eggs.filter(e => e.breed === b.id).length,
+    productionEggs().filter(e => e.breed === b.id).length,
     daysFor(b.species, b.id)
   ]);
   return csvFile(['ID','Race','Espèce','Groupe d’œufs','Nombre animaux','Nombre œufs attribués à la race','Durée incubation (jours)'], rows);
@@ -1967,7 +2090,7 @@ function buildSpeciesCsv(){
   const rows = state.types.map(tp => [
     tp, daysFor(tp),
     state.hens.filter(h => h.species === tp).length,
-    state.eggs.filter(e => e.type === tp).length,
+    productionEggs().filter(e => e.type === tp).length,
     state.breeds.filter(b => b.species === tp).length,
     state.incub.eggs.filter(e => e.type === tp).length
   ]);
@@ -1976,11 +2099,11 @@ function buildSpeciesCsv(){
 
 function buildIncubCsv(){
   const rows = state.incub.eggs.map(e => [
-    e.id, e.type, breedName(e.breed), e.added,
+    e.id, e.type, breedName(e.breed), e.purpose === 'ornement' ? 'Ornementation' : 'Élevage / ponte', e.added,
     daysFor(e.type, e.breed), addDays(e.added, daysFor(e.type, e.breed)), e.fate, e.note
   ]);
   return csvFile([
-    'ID','Espèce','Race','Date mise en couveuse','Durée incubation (jours)',
+    'ID','Espèce','Race','Destination','Date mise en couveuse','Durée incubation (jours)',
     'Éclosion prévue','État','Notes'
   ], rows);
 }
@@ -1988,7 +2111,7 @@ function buildIncubCsv(){
 function buildEggGroupsCsv(){
   const rows = state.eggGroups.map(g => [g.id, g.species, g.name,
     state.breeds.filter(b => b.eggGroupId === g.id).map(b => b.name).join(', '),
-    state.eggs.filter(e => eggGroupIdOfEgg(e) === g.id).length]);
+    productionEggs().filter(e => eggGroupIdOfEgg(e) === g.id).length]);
   return csvFile(['ID','Espèce','Groupe d’œufs','Races associées','Nombre œufs'], rows);
 }
 
@@ -2017,6 +2140,7 @@ function getAllExports(){
   return {
     'animaux.csv':buildAnimalsCsv(),
     'oeufs_pondus.csv':buildEggsCsv(),
+    'oeufs_ornement.csv':csvFile(['ID','Date','Espèce','Race','Notes'], state.ornEggs.map(e => [e.id,e.date,e.type,breedName(e.breed),e.note])),
     'races.csv':buildBreedsCsv(),
     'especes.csv':buildSpeciesCsv(),
     'groupes_oeufs.csv':buildEggGroupsCsv(),
@@ -2032,6 +2156,7 @@ function getAllExports(){
 const EXPORT_FILES = {
   'Animaux':'animaux.csv',
   'Œufs pondus':'oeufs_pondus.csv',
+  'Œufs d’ornement':'oeufs_ornement.csv',
   'Races':'races.csv',
   'Espèces':'especes.csv',
   'Groupes d’œufs':'groupes_oeufs.csv',
@@ -2046,7 +2171,8 @@ const EXPORT_FILES = {
 function exportCount(label){
   switch(label){
     case 'Animaux': return state.hens.length;
-    case 'Œufs pondus': return state.eggs.length;
+    case 'Œufs pondus': return productionEggs().length;
+    case 'Œufs d’ornement': return state.ornEggs.length;
     case 'Races': return state.breeds.length;
     case 'Espèces': return state.types.length;
     case 'Groupes d’œufs': return state.eggGroups.length;
@@ -2054,7 +2180,7 @@ function exportCount(label){
     case 'Couveuse': return state.incub.eggs.length;
     case 'Investissements': return state.invest.length;
     case 'Ventes': return state.hens.filter(h => h.status === 'vendu' && h.sale).length;
-    case 'Bilan': return state.eggs.length;
+    case 'Bilan': return productionEggs().length;
     case 'Sauvegarde JSON': return 1;
     default: return 0;
   }
